@@ -1496,14 +1496,28 @@ func TestTreeParamFallbackAfterStaticDeadEnd(t *testing.T) {
 			name:   "param has child but no handler",
 			routes: []string{"/:p0/:p1", "/bc/:p1/a"},
 			request: testRequests{
-				{"/bc/bc", false, "/:p0/:p1", Params{{Key: "p0", Value: "bc"}, {Key: "p1", Value: "bc"}}},
+				{
+					"/bc/bc",
+					false,
+					"/:p0/:p1",
+					Params{{Key: "p0", Value: "bc"}, {Key: "p1", Value: "bc"}},
+				},
 			},
 		},
 		{
 			name:   "param has no child for remaining path",
 			routes: []string{"/:p0/:p1/:p2", "/bc/:p1"},
 			request: testRequests{
-				{"/bc/bc/bc", false, "/:p0/:p1/:p2", Params{{Key: "p0", Value: "bc"}, {Key: "p1", Value: "bc"}, {Key: "p2", Value: "bc"}}},
+				{
+					"/bc/bc/bc",
+					false,
+					"/:p0/:p1/:p2",
+					Params{
+						{Key: "p0", Value: "bc"},
+						{Key: "p1", Value: "bc"},
+						{Key: "p2", Value: "bc"},
+					},
+				},
 			},
 		},
 	}
