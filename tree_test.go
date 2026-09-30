@@ -648,7 +648,7 @@ func TestUnescapeParameters(t *testing.T) {
 			"/src/some/file+test.png",
 			false,
 			"/src/*filepath",
-			Params{Param{Key: "filepath", Value: "/some/file test.png"}},
+			Params{Param{Key: "filepath", Value: "/some/file+test.png"}},
 		},
 		{
 			"/src/some/file++++%%%%test.png",
@@ -666,7 +666,7 @@ func TestUnescapeParameters(t *testing.T) {
 			"/search/someth!ng+in+ünìcodé",
 			false,
 			"/search/:query",
-			Params{Param{Key: "query", Value: "someth!ng in ünìcodé"}},
+			Params{Param{Key: "query", Value: "someth!ng+in+ünìcodé"}},
 		},
 		{
 			"/info/gordon/project/go",
@@ -688,6 +688,30 @@ func TestUnescapeParameters(t *testing.T) {
 				Param{Key: "user", Value: "slash/gordon"},
 				Param{Key: "project", Value: "Project #1"},
 			},
+		},
+		{
+			"/src/some/file%2Btest.png",
+			false,
+			"/src/*filepath",
+			Params{Param{Key: "filepath", Value: "/some/file+test.png"}},
+		},
+		{
+			"/src/some/file%20test.png",
+			false,
+			"/src/*filepath",
+			Params{Param{Key: "filepath", Value: "/some/file test.png"}},
+		},
+		{
+			"/search/a+%2Bb%20c",
+			false,
+			"/search/:query",
+			Params{Param{Key: "query", Value: "a++b c"}},
+		},
+		{
+			"/search/a+%ZZ",
+			false,
+			"/search/:query",
+			Params{Param{Key: "query", Value: "a+%ZZ"}},
 		},
 		{"/info/slash%%%%", false, "/info/:user", Params{Param{Key: "user", Value: "slash%%%%"}}},
 		{
