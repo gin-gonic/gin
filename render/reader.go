@@ -6,6 +6,7 @@ package render
 
 import (
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 )
@@ -27,11 +28,9 @@ func (r Reader) Render(w http.ResponseWriter) (err error) {
 		// stale Content-Length into later responses that reuse the map and
 		// races when concurrent requests share it. See #4899.
 		headers := make(map[string]string, len(r.Headers)+1)
-		for k, v := range r.Headers {
-			headers[k] = v
-		}
+		maps.Copy(headers, r.Headers)
 		headers["Content-Length"] = strconv.FormatInt(r.ContentLength, 10)
-		r.Headers = headers
+		r.Headers = headers //nolint:revive // intentional: local copy consumed by writeHeaders below
 	}
 	r.writeHeaders(w)
 	_, err = io.Copy(w, r.Reader)
