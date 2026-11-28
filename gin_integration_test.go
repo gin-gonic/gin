@@ -297,23 +297,21 @@ func TestRunQUIC(t *testing.T) {
 }
 
 func TestFileDescriptor(t *testing.T) {
+	if isWindows() {
+		t.Skip("not supported by windows")
+	}
+
 	router := New()
 
 	addr, err := net.ResolveTCPAddr("tcp", "localhost:0")
 	require.NoError(t, err)
 	listener, err := net.ListenTCP("tcp", addr)
 	require.NoError(t, err)
-	socketFile, err := listener.File()
-	if isWindows() {
-		// not supported by windows, it is unimplemented now
-		require.Error(t, err)
-	} else {
-		require.NoError(t, err)
-	}
+	defer listener.Close()
 
-	if socketFile == nil {
-		return
-	}
+	socketFile, err := listener.File()
+	require.NoError(t, err)
+	defer socketFile.Close()
 
 	go func() {
 		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
