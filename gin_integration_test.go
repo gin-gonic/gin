@@ -248,21 +248,23 @@ func TestRunWithPort(t *testing.T) {
 
 func TestUnixSocket(t *testing.T) {
 	router := New()
+	router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 
-	unixTestSocket := filepath.Join(os.TempDir(), "unix_unit_test")
-
-	defer os.Remove(unixTestSocket)
-
+	unixTestSocket := filepath.Join(t.TempDir(), "socket")
 	go func() {
-		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 		assert.NoError(t, router.RunUnix(unixTestSocket))
 	}()
-	// have to wait for the goroutine to start and run the server
-	// otherwise the main thread will complete
-	time.Sleep(5 * time.Millisecond)
 
-	c, err := net.Dial("unix", unixTestSocket)
-	require.NoError(t, err)
+	var c net.Conn
+	require.Eventually(t, func() bool {
+		conn, err := net.DialTimeout("unix", unixTestSocket, 50*time.Millisecond)
+		if err != nil {
+			return false
+		}
+		c = conn
+		return true
+	}, 2*time.Second, 5*time.Millisecond, "Unix socket did not start accepting connections")
+	defer c.Close()
 
 	fmt.Fprint(c, "GET /example HTTP/1.0\r\n\r\n")
 	scanner := bufio.NewScanner(c)
