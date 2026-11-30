@@ -1159,6 +1159,7 @@ func (c *Context) SetCookie(name, value string, maxAge int, path, domain string,
 	if path == "" {
 		path = "/"
 	}
+	//nolint:gosec // Secure, HttpOnly, and SameSite are intentionally configurable API arguments.
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name:     name,
 		Value:    url.QueryEscape(value),
@@ -1174,7 +1175,7 @@ func (c *Context) SetCookie(name, value string, maxAge int, path, domain string,
 // SetCookieData adds a Set-Cookie header to the ResponseWriter's headers.
 // It accepts a pointer to http.Cookie structure for more flexibility in setting cookie attributes.
 // The provided cookie must have a valid Name. Invalid cookies may be silently dropped.
-func (c *Context) SetCookieData(cookie *http.Cookie) {
+func (c *Context) SetCookieData(cookie *http.Cookie) { //nolint:gosec // Cookie security attributes are intentionally controlled by the caller.
 	if cookie.Path == "" {
 		cookie.Path = "/"
 	}
