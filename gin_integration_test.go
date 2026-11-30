@@ -297,19 +297,20 @@ func TestRunQUIC(t *testing.T) {
 }
 
 func TestFileDescriptor(t *testing.T) {
+	if isWindows() {
+		t.Skip("RunFd expects a Unix file descriptor, not a Windows socket handle")
+	}
+
 	router := New()
 
 	addr, err := net.ResolveTCPAddr("tcp", "localhost:0")
 	require.NoError(t, err)
 	listener, err := net.ListenTCP("tcp", addr)
 	require.NoError(t, err)
+	defer listener.Close()
 	socketFile, err := listener.File()
-	if isWindows() {
-		// not supported by windows, it is unimplemented now
-		require.Error(t, err)
-	} else {
-		require.NoError(t, err)
-	}
+	require.NoError(t, err)
+	defer socketFile.Close()
 
 	if socketFile == nil {
 		return
