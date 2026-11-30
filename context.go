@@ -49,8 +49,10 @@ const BodyBytesKey = "_gin-gonic/gin/bodybyteskey"
 // ContextKey is the key that a Context returns itself for.
 const ContextKey = "_gin-gonic/gin/contextkey"
 
+// ContextKeyType is the type of ContextRequestKey.
 type ContextKeyType int
 
+// ContextRequestKey is the key that a Context returns its *http.Request for.
 const ContextRequestKey ContextKeyType = 0
 
 // abortIndex represents a typical value used in abort functions.
