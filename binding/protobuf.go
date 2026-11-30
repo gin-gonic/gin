@@ -34,8 +34,5 @@ func (protobufBinding) BindBody(body []byte, obj any) error {
 	if err := proto.Unmarshal(body, msg); err != nil {
 		return err
 	}
-	// Here it's same to return validate(obj), but until now we can't add
-	// `binding:""` to the struct which automatically generate by gen-proto
-	return nil
-	// return validate(obj)
+	return validate(obj)
 }
