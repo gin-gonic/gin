@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin/testdata/protoexample"
+	"github.com/go-playground/validator/v10"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -733,6 +734,25 @@ func TestBindingProtoBufFail(t *testing.T) {
 		ProtoBuf, "protobuf",
 		"/", "/",
 		string(data), string(data[1:]))
+}
+
+func TestBindingProtoBufStructValidation(t *testing.T) {
+	previous := Validator
+	Validator = &defaultValidator{}
+	defer func() { Validator = previous }()
+	engine := Validator.Engine().(*validator.Validate)
+	engine.RegisterStructValidation(func(sl validator.StructLevel) {
+		label := sl.Current().FieldByName("Label")
+		if label.IsNil() || label.Elem().String() != "allowed" {
+			sl.ReportError(label.Interface(), "Label", "label", "authorized", "")
+		}
+	}, protoexample.Test{})
+	body, err := proto.Marshal(&protoexample.Test{Label: proto.String("denied")})
+	require.NoError(t, err)
+	var decoded protoexample.Test
+	require.Error(t, ProtoBuf.BindBody(body, &decoded))
+	req := requestWithBody(http.MethodPost, "/", string(body))
+	require.Error(t, ProtoBuf.Bind(req, &decoded))
 }
 
 func TestBindingBSON(t *testing.T) {
