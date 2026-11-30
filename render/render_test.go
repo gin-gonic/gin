@@ -5,6 +5,7 @@
 package render
 
 import (
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"html/template"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 
 	testdata "github.com/gin-gonic/gin/testdata/protoexample"
 	"github.com/stretchr/testify/assert"
@@ -259,6 +261,28 @@ func TestRenderAsciiJSON(t *testing.T) {
 	err = (AsciiJSON{data2}).Render(w2)
 	require.NoError(t, err)
 	assert.Equal(t, "3.1415926", w2.Body.String())
+}
+
+func TestRenderAsciiJSONNonBMP(t *testing.T) {
+	// Non-BMP code points (e.g. emoji above U+FFFF) must be escaped as a
+	// UTF-16 surrogate pair, because a JSON \u escape is exactly four hex
+	// digits (RFC 8259, section 7). Otherwise the output does not round-trip.
+	w := httptest.NewRecorder()
+	data := map[string]any{"msg": "😀"} // U+1F600
+
+	err := (AsciiJSON{data}).Render(w)
+	require.NoError(t, err)
+
+	// The body must be pure ASCII.
+	for i := range w.Body.Len() {
+		assert.Less(t, w.Body.Bytes()[i], byte(unicode.MaxASCII+1))
+	}
+	assert.JSONEq(t, "{\"msg\":\"\\ud83d\\ude00\"}", w.Body.String())
+
+	// And it must round-trip back to the original value.
+	var out map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	assert.Equal(t, "😀", out["msg"])
 }
 
 func TestRenderAsciiJSONFail(t *testing.T) {
