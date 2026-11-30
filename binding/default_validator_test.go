@@ -6,6 +6,7 @@ package binding
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -86,5 +87,20 @@ func TestDefaultValidator(t *testing.T) {
 				t.Errorf("defaultValidator.Validate() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestValidateStructSliceReportsOriginalIndex(t *testing.T) {
+	type item struct {
+		Name string `json:"name" binding:"required"`
+	}
+
+	var items []item
+	err := JSON.BindBody([]byte(`[{"name":"valid"},{}]`), &items)
+	if err == nil {
+		t.Fatal("expected a validation error for the second input item")
+	}
+	if !strings.HasPrefix(err.Error(), "[1]:") {
+		t.Fatalf("expected validation error at input index [1], got %v", err)
 	}
 }
