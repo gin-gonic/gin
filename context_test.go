@@ -800,6 +800,30 @@ func TestContextCopyNilErrorsAndAccepted(t *testing.T) {
 	assert.Nil(t, cp.Accepted)
 }
 
+func TestContextCopyCopiesSameSite(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.SetSameSite(http.SameSiteLaxMode)
+
+	cp := c.Copy()
+
+	assert.Equal(t, http.SameSiteLaxMode, cp.sameSite)
+
+	// The copy's writer is intentionally nil; give it a recorder so the
+	// cookie can be written out.
+	rec := httptest.NewRecorder()
+	cp.writermem.ResponseWriter = rec
+	cp.SetCookie("session", "abc", 100, "/", "", false, false)
+	assert.Contains(t, rec.Header().Get("Set-Cookie"), "SameSite=Lax")
+
+	// SetCookieData must also observe the copied mode (a cookie explicitly
+	// left at SameSiteDefaultMode takes the context's mode).
+	rec2 := httptest.NewRecorder()
+	cp.writermem.ResponseWriter = rec2
+	cp.SetCookieData(&http.Cookie{Name: "session", Value: "abc", MaxAge: 100, SameSite: http.SameSiteDefaultMode})
+	assert.Contains(t, rec2.Header().Get("Set-Cookie"), "SameSite=Lax")
+}
+
 func TestContextHandlerName(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.handlers = HandlersChain{func(c *Context) {}, handlerNameTest}
