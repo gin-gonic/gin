@@ -227,6 +227,42 @@ func TestMappingTime(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestMappingTimeUnixLocation(t *testing.T) {
+	var s struct {
+		Unix      time.Time `time_format:"unix" time_utc:"1"`
+		UnixMilli time.Time `time_format:"unixmilli" time_location:"Asia/Shanghai"`
+		UnixMicro time.Time `time_format:"unixmicro" time_utc:"1"`
+		UnixNano  time.Time `time_format:"unixnano" time_location:"Asia/Shanghai"`
+		UnixLocal time.Time `time_format:"unix"`
+	}
+
+	var err error
+	time.Local, err = time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err)
+
+	err = mapForm(&s, map[string][]string{
+		"Unix":      {"1548000178"},
+		"UnixMilli": {"1548000178000"},
+		"UnixMicro": {"1548000178000000"},
+		"UnixNano":  {"1548000178000000000"},
+		"UnixLocal": {"1548000178"},
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, "2019-01-20 16:02:58 +0000 UTC", s.Unix.String())
+	assert.Equal(t, "2019-01-21 00:02:58 +0800 CST", s.UnixMilli.String())
+	assert.Equal(t, "2019-01-20 16:02:58 +0000 UTC", s.UnixMicro.String())
+	assert.Equal(t, "2019-01-21 00:02:58 +0800 CST", s.UnixNano.String())
+	assert.Equal(t, "2019-01-20 17:02:58 +0100 CET", s.UnixLocal.String())
+
+	// wrong location
+	var wrongLoc struct {
+		Time time.Time `time_format:"unix" time_location:"wrong"`
+	}
+	err = mapForm(&wrongLoc, map[string][]string{"Time": {"1548000178"}})
+	require.Error(t, err)
+}
+
 type bindTestData struct {
 	need any
 	got  any
