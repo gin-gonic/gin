@@ -243,6 +243,12 @@ func trySplit(vs []string, field reflect.StructField) (newVs []string, err error
 }
 
 func setByForm(value reflect.Value, field reflect.StructField, form map[string][]string, tagValue string, opt setOptions) (isSet bool, err error) {
+	if value.Kind() == reflect.Map {
+		if _, exists := form[tagValue]; !exists && setBracketMap(value, form, tagValue) {
+			return true, nil
+		}
+	}
+
 	vs, ok := form[tagValue]
 	if !ok && !opt.isDefaultExists {
 		return false, nil
