@@ -13,6 +13,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin/internal/bytesconv"
@@ -99,9 +100,12 @@ const (
 type Engine struct {
 	RouterGroup
 
-	// routeTreesUpdated ensures that the initialization or update of the route trees
-	// (used for routing HTTP requests) happens only once, even if called multiple times concurrently.
-	routeTreesUpdated sync.Once
+	// routeTreesNeedUpdate indicates whether any registered route contains an escaped colon
+	// that still needs to be normalized by updateRouteTrees.
+	routeTreesNeedUpdate atomic.Bool
+
+	// updateTreesMu serializes route tree normalization in ensureRouteTreesUpdated.
+	updateTreesMu sync.Mutex
 
 	// RedirectTrailingSlash enables automatic redirection if the current route can't be matched but a
 	// handler for the path with (without) the trailing slash exists.
@@ -194,7 +198,6 @@ type Engine struct {
 	noRoute          HandlersChain
 	noMethod         HandlersChain
 	pool             sync.Pool
-	treesMutex       sync.RWMutex
 	trees            methodTrees
 	maxParams        uint16
 	maxSections      uint16
@@ -334,10 +337,7 @@ func (engine *Engine) LoadHTMLFS(fs http.FileSystem, patterns ...string) {
 
 // SetHTMLTemplate associate a template with HTML renderer.
 func (engine *Engine) SetHTMLTemplate(templ *template.Template) {
-	engine.treesMutex.RLock()
-	hasTrees := len(engine.trees) > 0
-	engine.treesMutex.RUnlock()
-	if hasTrees {
+	if len(engine.trees) > 0 {
 		debugPrintWARNINGSetHTMLTemplate()
 	}
 
@@ -395,9 +395,6 @@ func (engine *Engine) addRoute(method, path string, handlers HandlersChain) {
 
 	debugPrintRoute(method, path, handlers)
 
-	engine.treesMutex.Lock()
-	defer engine.treesMutex.Unlock()
-
 	root := engine.trees.get(method)
 	if root == nil {
 		root = new(node)
@@ -405,6 +402,9 @@ func (engine *Engine) addRoute(method, path string, handlers HandlersChain) {
 		engine.trees = append(engine.trees, methodTree{method: method, root: root})
 	}
 	root.addRoute(path, handlers)
+	if strings.Contains(path, escapedColon) {
+		engine.routeTreesNeedUpdate.Store(true)
+	}
 
 	if paramsCount := countParams(path); paramsCount > engine.maxParams {
 		engine.maxParams = paramsCount
@@ -418,9 +418,6 @@ func (engine *Engine) addRoute(method, path string, handlers HandlersChain) {
 // Routes returns a slice of registered routes, including some useful information, such as:
 // the http method, path, and the handler name.
 func (engine *Engine) Routes() (routes RoutesInfo) {
-	engine.treesMutex.RLock()
-	defer engine.treesMutex.RUnlock()
-
 	for _, tree := range engine.trees {
 		routes = iterate("", tree.method, routes, tree.root)
 	}
@@ -548,11 +545,20 @@ func updateRouteTree(n *node) {
 
 // updateRouteTrees do update to the route trees
 func (engine *Engine) updateRouteTrees() {
-	engine.treesMutex.Lock()
-	defer engine.treesMutex.Unlock()
-
 	for _, tree := range engine.trees {
 		updateRouteTree(tree.root)
+	}
+	engine.routeTreesNeedUpdate.Store(false)
+}
+
+func (engine *Engine) ensureRouteTreesUpdated() {
+	if !engine.routeTreesNeedUpdate.Load() {
+		return
+	}
+	engine.updateTreesMu.Lock()
+	defer engine.updateTreesMu.Unlock()
+	if engine.routeTreesNeedUpdate.Load() {
+		engine.updateRouteTrees()
 	}
 }
 
@@ -583,7 +589,7 @@ func (engine *Engine) Run(addr ...string) (err error) {
 		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
 			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
 	}
-	engine.routeTreesUpdated.Do(engine.updateRouteTrees)
+	engine.ensureRouteTreesUpdated()
 	address := resolveAddress(addr)
 	debugPrint("Listening and serving HTTP on %s\n", address)
 	server := &http.Server{ // #nosec G112
@@ -606,7 +612,7 @@ func (engine *Engine) RunTLS(addr, certFile, keyFile string) (err error) {
 		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
 			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
 	}
-	engine.routeTreesUpdated.Do(engine.updateRouteTrees)
+	engine.ensureRouteTreesUpdated()
 
 	server := &http.Server{ // #nosec G112
 		Addr:              addr,
@@ -628,7 +634,7 @@ func (engine *Engine) RunUnix(file string) (err error) {
 		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
 			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
 	}
-	engine.routeTreesUpdated.Do(engine.updateRouteTrees)
+	engine.ensureRouteTreesUpdated()
 
 	listener, err := net.Listen("unix", file)
 	if err != nil {
@@ -678,7 +684,7 @@ func (engine *Engine) RunQUIC(addr, certFile, keyFile string) (err error) {
 		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
 			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
 	}
-	engine.routeTreesUpdated.Do(engine.updateRouteTrees)
+	engine.ensureRouteTreesUpdated()
 
 	err = http3.ListenAndServeQUIC(addr, certFile, keyFile, engine.Handler())
 	return
@@ -694,7 +700,7 @@ func (engine *Engine) RunListener(listener net.Listener) (err error) {
 		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
 			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
 	}
-	engine.routeTreesUpdated.Do(engine.updateRouteTrees)
+	engine.ensureRouteTreesUpdated()
 
 	server := &http.Server{ // #nosec G112
 		Handler:           engine.Handler(),
@@ -706,7 +712,7 @@ func (engine *Engine) RunListener(listener net.Listener) (err error) {
 
 // ServeHTTP conforms to the http.Handler interface.
 func (engine *Engine) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	engine.routeTreesUpdated.Do(engine.updateRouteTrees)
+	engine.ensureRouteTreesUpdated()
 
 	c := engine.pool.Get().(*Context)
 	c.writermem.reset(w)
