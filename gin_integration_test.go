@@ -67,8 +67,8 @@ func testRequest(t *testing.T, params ...string) {
 func TestRunEmpty(t *testing.T) {
 	os.Setenv("PORT", "")
 	router := New()
+	router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 	go func() {
-		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 		assert.NoError(t, router.Run())
 	}()
 
@@ -211,8 +211,8 @@ func TestPusher(t *testing.T) {
 func TestRunEmptyWithEnv(t *testing.T) {
 	os.Setenv("PORT", "3123")
 	router := New()
+	router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 	go func() {
-		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 		assert.NoError(t, router.Run())
 	}()
 

@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1194,4 +1195,89 @@ func TestRouterQueryMethod(t *testing.T) {
 	req2, _ := http.NewRequest(http.MethodGet, "/test", nil)
 	router.ServeHTTP(w2, req2)
 	assert.Equal(t, http.StatusNotFound, w2.Code)
+}
+
+func TestLiteralColonAfterFailedRun(t *testing.T) {
+	SetMode(TestMode)
+	router := New()
+
+	err := router.Run("invalid_address")
+	require.Error(t, err)
+
+	router.GET(`/test\:action`, func(c *Context) {
+		c.JSON(http.StatusOK, H{"path": "literal_colon"})
+	})
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodGet, "/test:action", nil)
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "literal_colon")
+}
+
+func TestLiteralColonAfterWarmupServeHTTP(t *testing.T) {
+	SetMode(TestMode)
+	router := New()
+
+	router.GET("/health", func(c *Context) {
+		c.String(http.StatusOK, "ok")
+	})
+	w1 := httptest.NewRecorder()
+	req1, _ := http.NewRequest(http.MethodGet, "/health", nil)
+	router.ServeHTTP(w1, req1)
+	assert.Equal(t, http.StatusOK, w1.Code)
+	assert.Equal(t, "ok", w1.Body.String())
+
+	router.GET(`/v1/models\:list`, func(c *Context) {
+		c.String(http.StatusOK, "listed")
+	})
+
+	w2 := httptest.NewRecorder()
+	req2, _ := http.NewRequest(http.MethodGet, "/v1/models:list", nil)
+	router.ServeHTTP(w2, req2)
+	assert.Equal(t, http.StatusOK, w2.Code)
+	assert.Equal(t, "listed", w2.Body.String())
+}
+
+func TestConcurrentRunAndServeHTTPWithLiteralColon(t *testing.T) {
+	SetMode(TestMode)
+	router := New()
+
+	router.GET(`/test\:action`, func(c *Context) {
+		c.String(http.StatusOK, "literal_colon")
+	})
+
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = router.Run("invalid_address")
+		}()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = router.RunUnix("/invalid/unix/socket/path")
+		}()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = router.RunTLS("invalid_address", "nonexistent.crt", "nonexistent.key")
+		}()
+	}
+
+	for range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodGet, "/test:action", nil)
+			router.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, "literal_colon", w.Body.String())
+		}()
+	}
+
+	wg.Wait()
 }
