@@ -812,6 +812,31 @@ func TestHeaderBinding(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestHeaderBindingCaseInsensitive(t *testing.T) {
+	h := Header
+
+	type bindHeader struct {
+		Token     string `header:"X-Api-Token"`
+		Defaulted string `header:"X-Missing,default=fallback"`
+	}
+
+	// keys stored in non-canonical form (e.g. by proxies or adapters that
+	// bypass net/http header canonicalization) must still match
+	var bt bindHeader
+	req := requestWithBody(http.MethodGet, "/", "")
+	req.Header = http.Header{"x-api-token": []string{"abc123"}}
+	require.NoError(t, h.Bind(req, &bt))
+	assert.Equal(t, "abc123", bt.Token)
+	assert.Equal(t, "fallback", bt.Defaulted)
+
+	// canonical keys with a differently-cased tag keep working
+	var bt2 bindHeader
+	req2 := requestWithBody(http.MethodGet, "/", "")
+	req2.Header.Add("x-api-token", "zzz789")
+	require.NoError(t, h.Bind(req2, &bt2))
+	assert.Equal(t, "zzz789", bt2.Token)
+}
+
 func TestUriBinding(t *testing.T) {
 	b := Uri
 	assert.Equal(t, "uri", b.Name())
