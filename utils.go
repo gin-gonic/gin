@@ -12,6 +12,8 @@ import (
 	"path"
 	"reflect"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -109,15 +111,37 @@ func chooseData(custom, wildcard any) any {
 }
 
 func parseAccept(acceptHeader string) []string {
+	type acceptSpec struct {
+		value string
+		q     float64
+	}
 	parts := strings.Split(acceptHeader, ",")
-	out := make([]string, 0, len(parts))
+	specs := make([]acceptSpec, 0, len(parts))
 	for _, part := range parts {
+		var params string
 		if i := strings.IndexByte(part, ';'); i > 0 {
+			params = part[i+1:]
 			part = part[:i]
 		}
 		if part = strings.TrimSpace(part); part != "" {
-			out = append(out, part)
+			// The q-value defaults to 1 when missing or malformed (RFC 7231).
+			q := 1.0
+			for _, p := range strings.Split(params, ";") {
+				if p = strings.TrimSpace(p); strings.HasPrefix(p, "q=") {
+					if v, err := strconv.ParseFloat(p[2:], 64); err == nil {
+						q = v
+					}
+				}
+			}
+			specs = append(specs, acceptSpec{part, q})
 		}
+	}
+	// Higher q-values are preferred; the sort is stable so that media
+	// ranges with equal q-values keep their order in the header.
+	sort.SliceStable(specs, func(i, j int) bool { return specs[i].q > specs[j].q })
+	out := make([]string, 0, len(specs))
+	for _, s := range specs {
+		out = append(out, s.value)
 	}
 	return out
 }

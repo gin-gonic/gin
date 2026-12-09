@@ -417,6 +417,11 @@ type skippedNode struct {
 // given path.
 func (n *node) getValue(path string, params *Params, skippedNodes *[]skippedNode, unescape bool) (value nodeValue) {
 	var globalParamsCount int16
+	// Keep the original request path and the tree root so that a
+	// trailing-slash recommendation can be verified against the tree
+	// before it is reported.
+	fullPath := path
+	treeRoot := n
 
 	// Reset the skipped-nodes stack on entry. getValue is called once per
 	// method tree (e.g. in the HandleMethodNotAllowed loop) reusing the same
@@ -536,8 +541,18 @@ walk: // Outer loop for walking the tree
 							continue walk
 						}
 
-						// ... but we can't
-						value.tsr = len(path) == end+1
+						// ... but we can't. A trailing slash is the only
+						// remainder, so trimming it may yield a served route.
+						// Verify against the tree instead of recommending
+						// blindly: the param node alone cannot tell whether
+						// the trimmed path is served (an empty param value
+						// or a missing handler upstream would not be).
+						if len(path) == end+1 && len(fullPath) > 1 {
+							if trimmed := strings.TrimSuffix(fullPath, "/"); trimmed != fullPath {
+								var reWalk []skippedNode
+								value.tsr = treeRoot.getValue(trimmed, nil, &reWalk, unescape).handlers != nil
+							}
+						}
 						return value
 					}
 
@@ -617,16 +632,17 @@ walk: // Outer loop for walking the tree
 				return value
 			}
 
-			// If there is no handle for this route, but this route has a
-			// wildcard child, there must be a handle for this path with an
-			// additional trailing slash
-			if path == "/" && n.wildChild && n.nType != root {
-				value.tsr = true
-				return value
-			}
-
-			if path == "/" && n.nType == static {
-				value.tsr = true
+			// If there is no handle for this route, the request ends
+			// with a trailing slash. Recommend trimming it only when
+			// the tree actually serves the trimmed path; this node
+			// cannot tell on its own (its wildcard or static children
+			// may not serve it, as with "/admin//" against "/admin"
+			// plus "/admin/:category").
+			if path == "/" && n.nType != root && len(fullPath) > 1 {
+				if trimmed := strings.TrimSuffix(fullPath, "/"); trimmed != fullPath {
+					var reWalk []skippedNode
+					value.tsr = treeRoot.getValue(trimmed, nil, &reWalk, unescape).handlers != nil
+				}
 				return value
 			}
 
@@ -646,9 +662,19 @@ walk: // Outer loop for walking the tree
 
 		// Nothing found. We can recommend to redirect to the same URL with an
 		// extra trailing slash if a leaf exists for that path
-		value.tsr = path == "/" ||
-			(len(prefix) == len(path)+1 && prefix[len(path)] == '/' &&
-				path == prefix[:len(prefix)-1] && n.handlers != nil)
+		value.tsr = len(prefix) == len(path)+1 && prefix[len(path)] == '/' &&
+			path == prefix[:len(prefix)-1] && n.handlers != nil
+
+		// The request may also have one trailing slash too many. The
+		// current node cannot tell whether trimming it yields a served
+		// route - it was never matched - so verify against the tree
+		// instead of recommending blindly.
+		if !value.tsr && path == "/" && len(fullPath) > 1 {
+			if trimmed := strings.TrimSuffix(fullPath, "/"); trimmed != fullPath {
+				var reWalk []skippedNode
+				value.tsr = treeRoot.getValue(trimmed, nil, &reWalk, unescape).handlers != nil
+			}
+		}
 
 		// roll back to last valid skippedNode
 		if !value.tsr && path != "/" {
@@ -687,7 +713,23 @@ func (n *node) findCaseInsensitivePath(path string, fixTrailingSlash bool) ([]by
 		fixTrailingSlash,
 	)
 
-	return ciPath, ciPath != nil
+	if ciPath == nil {
+		return nil, false
+	}
+
+	// The recursive lookup walks wildcard branches that normal
+	// routing (static children first, no rollback into wildcards)
+	// cannot reach. Only recommend the corrected path when the
+	// router would actually serve it: otherwise the client is
+	// redirected to a 404, or even back to the very same URL in
+	// a loop (e.g. "/posts/b/0" with routes "/posts/:b/:c" and
+	// "/posts/b/:c/d/").
+	var skipped []skippedNode
+	if n.getValue(string(ciPath), nil, &skipped, false).handlers == nil {
+		return nil, false
+	}
+
+	return ciPath, true
 }
 
 // shiftNRuneBytes shifts bytes in the array n positions to the left.
@@ -709,6 +751,9 @@ func shiftNRuneBytes(rb [4]byte, n int) [4]byte {
 // findCaseInsensitivePathRec recursively performs a case-insensitive path lookup.
 func (n *node) findCaseInsensitivePathRec(path string, ciPath []byte, rb [4]byte, fixTrailingSlash bool) []byte {
 	npLen := len(n.path)
+	// matchedNode is the deepest node whose path was fully consumed;
+	// it is the node ciPath currently represents.
+	matchedNode := n
 
 walk: // Outer loop for walking the tree
 	for len(path) >= npLen && (npLen == 0 || strings.EqualFold(path[1:npLen], n.path[1:])) {
@@ -716,6 +761,7 @@ walk: // Outer loop for walking the tree
 		oldPath := path
 		path = path[npLen:]
 		ciPath = append(ciPath, n.path...)
+		matchedNode = n
 
 		if len(path) == 0 {
 			// We should have reached the node containing the handle.
@@ -904,16 +950,22 @@ walk: // Outer loop for walking the tree
 
 			// We need to go deeper!
 			if end < len(path) {
-				if len(n.children) > 0 {
-					// Continue with child node
-					n = n.children[0]
-					npLen = len(n.path)
-					path = path[end:]
-					continue
+				// Try every child: the param node may have several
+				// static children, and only some may match the
+				// remaining path case-insensitively.
+				for _, child := range n.children {
+					if out := child.findCaseInsensitivePathRec(
+						path[end:], ciPath, rb, fixTrailingSlash,
+					); out != nil {
+						return out
+					}
 				}
 
-				// ... but we can't
-				if fixTrailingSlash && len(path) == end+1 {
+				// ... but we can't go deeper. If the remaining path is
+				// only a trailing slash, recommend dropping it, but only
+				// when the param node itself has a handler: otherwise
+				// the recommended path would not be served either.
+				if fixTrailingSlash && len(path) == end+1 && n.handlers != nil {
 					return ciPath
 				}
 				return nil
@@ -945,7 +997,7 @@ walk: // Outer loop for walking the tree
 	// Nothing found.
 	// Try to fix the path by adding / removing a trailing slash
 	if fixTrailingSlash {
-		if path == "/" {
+		if path == "/" && matchedNode.handlers != nil {
 			return ciPath
 		}
 		if len(path)+1 == npLen && n.path[len(path)] == '/' &&
