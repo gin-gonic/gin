@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"reflect"
+	"strings"
 )
 
 type headerBinding struct{}
@@ -33,5 +34,16 @@ type headerSource map[string][]string
 var _ setter = headerSource(nil)
 
 func (hs headerSource) TrySet(value reflect.Value, field reflect.StructField, tagValue string, opt setOptions) (bool, error) {
-	return setByForm(value, field, hs, textproto.CanonicalMIMEHeaderKey(tagValue), opt)
+	key := textproto.CanonicalMIMEHeaderKey(tagValue)
+	if _, ok := hs[key]; ok {
+		return setByForm(value, field, hs, key, opt)
+	}
+	// Field names are case-insensitive per RFC 7230; header maps built
+	// outside net/http canonicalization (proxies, adapters) must still bind.
+	for k := range hs {
+		if strings.EqualFold(k, tagValue) {
+			return setByForm(value, field, hs, k, opt)
+		}
+	}
+	return setByForm(value, field, hs, key, opt)
 }
