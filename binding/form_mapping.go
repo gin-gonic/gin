@@ -176,7 +176,43 @@ func tryToSetValue(value reflect.Value, field reflect.StructField, setter setter
 		}
 	}
 
-	return setter.TrySet(value, field, tagValue, setOpt)
+	isSet, err := setter.TrySet(value, field, tagValue, setOpt)
+	if err != nil {
+		return isSet, wrapParseError(field, tagValue, err)
+	}
+	return isSet, err
+}
+
+// ParseFieldError wraps a low-level value parsing error (such as
+// *strconv.NumError or *time.ParseError) with the struct field it was
+// produced for, so callers can identify the offending form/query parameter.
+type ParseFieldError struct {
+	// Field is the name of the struct field.
+	Field string
+	// Name is the request parameter name taken from the binding tag.
+	Name string
+	// Err is the underlying parse error.
+	Err error
+}
+
+func (e *ParseFieldError) Error() string {
+	return fmt.Sprintf("field %q: %s", e.Field, e.Err)
+}
+
+func (e *ParseFieldError) Unwrap() error {
+	return e.Err
+}
+
+func wrapParseError(field reflect.StructField, name string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var numErr *strconv.NumError
+	var timeErr *time.ParseError
+	if errors.As(err, &numErr) || errors.As(err, &timeErr) {
+		return &ParseFieldError{Field: field.Name, Name: name, Err: err}
+	}
+	return err
 }
 
 // BindUnmarshaler is the interface used to wrap the UnmarshalParam method.
