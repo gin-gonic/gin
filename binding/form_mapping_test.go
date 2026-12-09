@@ -1144,3 +1144,41 @@ func TestMappingEmptyValues(t *testing.T) {
 		assert.Equal(t, []int{1, 2, 3}, s.SliceCsv)
 	})
 }
+
+func TestMappingParseFieldError(t *testing.T) {
+	type parseStruct struct {
+		Age  int       `form:"age"`
+		When time.Time `form:"when" time_format:"2006-01-02"`
+	}
+
+	t.Run("strconv error names the struct field", func(t *testing.T) {
+		var s parseStruct
+		req := requestWithBody("GET", "/x?age=abc", "")
+		err := Query.Bind(req, &s)
+		require.Error(t, err)
+
+		var fieldErr *ParseFieldError
+		require.ErrorAs(t, err, &fieldErr)
+		assert.Equal(t, "Age", fieldErr.Field)
+		assert.Equal(t, "age", fieldErr.Name)
+
+		// the underlying error stays reachable
+		var numErr *strconv.NumError
+		assert.ErrorAs(t, err, &numErr)
+		assert.Contains(t, err.Error(), `field "Age"`)
+	})
+
+	t.Run("time parse error is wrapped", func(t *testing.T) {
+		var s parseStruct
+		req := requestWithBody("GET", "/x?when=not-a-date", "")
+		err := Query.Bind(req, &s)
+		require.Error(t, err)
+
+		var fieldErr *ParseFieldError
+		require.ErrorAs(t, err, &fieldErr)
+		assert.Equal(t, "When", fieldErr.Field)
+
+		var timeErr *time.ParseError
+		assert.ErrorAs(t, err, &timeErr)
+	})
+}
