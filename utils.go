@@ -110,7 +110,12 @@ func chooseData(custom, wildcard any) any {
 	panic("negotiation config is invalid")
 }
 
-func parseAccept(acceptHeader string) []string {
+// parseAccept returns the media ranges of an Accept header ordered by
+// descending q-value (RFC 7231 section 5.3.1). Ranges marked q=0 are
+// left out because they are not acceptable rather than least preferred,
+// and refused reports whether the header refused at least one range,
+// which tells an explicit refusal apart from a request without a header.
+func parseAccept(acceptHeader string) (accepted []string, refused bool) {
 	type acceptSpec struct {
 		value string
 		q     float64
@@ -123,27 +128,38 @@ func parseAccept(acceptHeader string) []string {
 			params = part[i+1:]
 			part = part[:i]
 		}
-		if part = strings.TrimSpace(part); part != "" {
-			// The q-value defaults to 1 when missing or malformed (RFC 7231).
-			q := 1.0
-			for _, p := range strings.Split(params, ";") {
-				if p = strings.TrimSpace(p); strings.HasPrefix(p, "q=") {
-					if v, err := strconv.ParseFloat(p[2:], 64); err == nil {
-						q = v
-					}
-				}
-			}
-			specs = append(specs, acceptSpec{part, q})
+		if part = strings.TrimSpace(part); part == "" {
+			continue
 		}
+		// The q-value defaults to 1 when missing or malformed. Values
+		// outside [0, 1] are malformed, and so are the non-finite ones
+		// ParseFloat accepts (NaN, Inf): NaN in particular would make
+		// the comparison below inconsistent.
+		q := 1.0
+		for _, p := range strings.Split(params, ";") {
+			// Parameter names are case-insensitive, so "Q=0.5" is valid.
+			name, value, ok := strings.Cut(p, "=")
+			if !ok || !strings.EqualFold(strings.TrimSpace(name), "q") {
+				continue
+			}
+			if v, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && v >= 0 && v <= 1 {
+				q = v
+			}
+		}
+		if q == 0 {
+			refused = true
+			continue
+		}
+		specs = append(specs, acceptSpec{part, q})
 	}
 	// Higher q-values are preferred; the sort is stable so that media
 	// ranges with equal q-values keep their order in the header.
 	sort.SliceStable(specs, func(i, j int) bool { return specs[i].q > specs[j].q })
-	out := make([]string, 0, len(specs))
+	accepted = make([]string, 0, len(specs))
 	for _, s := range specs {
-		out = append(out, s.value)
+		accepted = append(accepted, s.value)
 	}
-	return out
+	return accepted, refused
 }
 
 func lastChar(str string) uint8 {

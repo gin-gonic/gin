@@ -2013,6 +2013,98 @@ func TestContextNegotiationFormat2(t *testing.T) {
 	assert.Empty(t, c.NegotiateFormat("image/tiff"))
 }
 
+// The q-values in the Accept header define the client's preference order
+// (RFC 7231), so negotiation must pick the offered format with the highest
+// q-value rather than the first one listed in the header.
+func TestContextNegotiationFormatQValues(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+	c.Request.Header.Add("Accept", "text/plain;q=0.1, application/json;q=0.9")
+
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON))
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON, MIMEPlain))
+}
+
+// Header order still decides between media ranges with equal (or missing)
+// q-values.
+func TestContextNegotiationFormatEqualQValues(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+	c.Request.Header.Add("Accept", "text/plain;q=0.5, application/json;q=0.5")
+
+	assert.Equal(t, MIMEPlain, c.NegotiateFormat(MIMEPlain, MIMEJSON))
+
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+	c.Request.Header.Add("Accept", "application/json, text/plain")
+
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON))
+}
+
+// A malformed q-value must not break negotiation; the entry keeps the
+// default q=1.
+func TestContextNegotiationFormatMalformedQValue(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+	c.Request.Header.Add("Accept", "application/json;q=banana, text/plain;q=0.9")
+
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON))
+}
+
+// Non-finite and out-of-range q-values are malformed, not sort keys: a NaN
+// makes the comparison inconsistent and a negative value would rank below
+// everything, so both keep the default q=1.
+func TestContextNegotiationFormatInvalidQValue(t *testing.T) {
+	for _, header := range []string{
+		"text/plain;q=0.9, application/json;q=NaN",
+		"text/plain;q=0.9, application/json;q=Inf",
+		"text/plain;q=0.9, application/json;q=-0.5",
+		"text/plain;q=0.9, application/json;q=2",
+	} {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+		c.Request.Header.Add("Accept", header)
+
+		assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON), header)
+	}
+}
+
+// q=0 means "not acceptable": when it is the only media range the client
+// named, negotiation must not fall back to the offered format it refused.
+func TestContextNegotiationFormatRefusedFormat(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+	c.Request.Header.Add("Accept", MIMEJSON+";q=0")
+
+	assert.Empty(t, c.NegotiateFormat(MIMEJSON))
+	assert.Empty(t, c.NegotiateFormat(MIMEJSON, MIMEXML))
+	// The decision is the same on a second call on the same context.
+	assert.Empty(t, c.NegotiateFormat(MIMEJSON))
+
+	// A refused range does not hide the ranges the client did accept.
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+	c.Request.Header.Add("Accept", "application/json;q=0, text/html;q=0.5")
+
+	assert.Empty(t, c.NegotiateFormat(MIMEJSON))
+	assert.Equal(t, MIMEHTML, c.NegotiateFormat(MIMEJSON, MIMEHTML))
+}
+
+// Parameter names are case-insensitive, so "Q=" carries the q-value too.
+func TestContextNegotiationFormatQValueNameCase(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+	c.Request.Header.Add("Accept", "application/json;Q=0.1, text/plain")
+
+	assert.Equal(t, MIMEPlain, c.NegotiateFormat(MIMEJSON, MIMEPlain))
+
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+	c.Request.Header.Add("Accept", "application/json;Q=0")
+
+	assert.Empty(t, c.NegotiateFormat(MIMEJSON))
+}
+
 func TestContextIsAborted(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	assert.False(t, c.IsAborted())

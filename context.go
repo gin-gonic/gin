@@ -1455,7 +1455,14 @@ func (c *Context) NegotiateFormat(offered ...string) string {
 	assert1(len(offered) > 0, "you must provide at least one offer")
 
 	if c.Accepted == nil {
-		c.Accepted = parseAccept(c.requestHeader("Accept"))
+		accepted, refused := parseAccept(c.requestHeader("Accept"))
+		if refused && len(accepted) == 0 {
+			// Every media range the client named was refused with q=0,
+			// so none of the offered formats is acceptable. This is not
+			// cached: an empty c.Accepted would read as "no preference".
+			return ""
+		}
+		c.Accepted = accepted
 	}
 	if len(c.Accepted) == 0 {
 		return offered[0]
