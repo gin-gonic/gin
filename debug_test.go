@@ -44,6 +44,10 @@ func TestDebugPrint(t *testing.T) {
 }
 
 func TestDebugPrintFunc(t *testing.T) {
+	previousDebugPrintFunc := DebugPrintFunc
+	t.Cleanup(func() {
+		DebugPrintFunc = previousDebugPrintFunc
+	})
 	DebugPrintFunc = func(format string, values ...any) {
 		fmt.Fprintf(DefaultWriter, "[GIN-debug] "+format, values...)
 	}
@@ -75,6 +79,10 @@ func TestDebugPrintRoutes(t *testing.T) {
 }
 
 func TestDebugPrintRouteFunc(t *testing.T) {
+	previousDebugPrintRouteFunc := DebugPrintRouteFunc
+	t.Cleanup(func() {
+		DebugPrintRouteFunc = previousDebugPrintRouteFunc
+	})
 	DebugPrintRouteFunc = func(httpMethod, absolutePath, handlerName string, nuHandlers int) {
 		fmt.Fprintf(DefaultWriter, "[GIN-debug] %-6s %-40s --> %s (%d handlers)\n", httpMethod, absolutePath, handlerName, nuHandlers)
 	}
@@ -115,6 +123,10 @@ func TestDebugPrintWARNINGDefault(t *testing.T) {
 }
 
 func TestDebugPrintWARNINGDefaultWithUnsupportedVersion(t *testing.T) {
+	previousRuntimeVersion := runtimeVersion
+	t.Cleanup(func() {
+		runtimeVersion = previousRuntimeVersion
+	})
 	runtimeVersion = "go1.23.12"
 	re := captureOutput(t, func() {
 		SetMode(DebugMode)
