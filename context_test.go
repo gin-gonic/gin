@@ -2021,8 +2021,8 @@ func TestContextNegotiationFormatQValues(t *testing.T) {
 	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
 	c.Request.Header.Add("Accept", "text/plain;q=0.1, application/json;q=0.9")
 
-	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON))
-	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON, MIMEPlain))
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON)) //nolint:testifylint
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON, MIMEPlain)) //nolint:testifylint
 }
 
 // Header order still decides between media ranges with equal (or missing)
@@ -2038,7 +2038,7 @@ func TestContextNegotiationFormatEqualQValues(t *testing.T) {
 	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
 	c.Request.Header.Add("Accept", "application/json, text/plain")
 
-	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON))
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON)) //nolint:testifylint
 }
 
 // A malformed q-value must not break negotiation; the entry keeps the
@@ -2048,7 +2048,7 @@ func TestContextNegotiationFormatMalformedQValue(t *testing.T) {
 	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
 	c.Request.Header.Add("Accept", "application/json;q=banana, text/plain;q=0.9")
 
-	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON))
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON)) //nolint:testifylint
 }
 
 // Non-finite and out-of-range q-values are malformed, not sort keys: a NaN
@@ -2065,7 +2065,7 @@ func TestContextNegotiationFormatInvalidQValue(t *testing.T) {
 		c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
 		c.Request.Header.Add("Accept", header)
 
-		assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON), header)
+		assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEPlain, MIMEJSON), header) //nolint:testifylint
 	}
 }
 
