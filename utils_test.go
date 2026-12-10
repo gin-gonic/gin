@@ -22,7 +22,7 @@ func init() {
 
 func BenchmarkParseAccept(b *testing.B) {
 	for b.Loop() {
-		parseAccept("text/html , application/xhtml+xml,application/xml;q=0.9,  */* ;q=0.8")
+		_, _ = parseAccept("text/html , application/xhtml+xml,application/xml;q=0.9,  */* ;q=0.8")
 	}
 }
 
@@ -63,12 +63,46 @@ func TestLastChar(t *testing.T) {
 }
 
 func TestParseAccept(t *testing.T) {
-	parts := parseAccept("text/html , application/xhtml+xml,application/xml;q=0.9,  */* ;q=0.8")
+	parts, refused := parseAccept("text/html , application/xhtml+xml,application/xml;q=0.9,  */* ;q=0.8")
 	assert.Len(t, parts, 4)
 	assert.Equal(t, "text/html", parts[0])
 	assert.Equal(t, "application/xhtml+xml", parts[1])
 	assert.Equal(t, "application/xml", parts[2])
 	assert.Equal(t, "*/*", parts[3])
+	assert.False(t, refused)
+}
+
+func TestParseAcceptQValues(t *testing.T) {
+	tests := []struct {
+		header  string
+		want    []string
+		refused bool
+	}{
+		// Ordered by q-value, not by position in the header.
+		{"application/json;q=0.2, text/html;q=0.9", []string{"text/html", "application/json"}, false},
+		// Equal q-values keep header order.
+		{"application/json;q=0.5, text/html;q=0.5", []string{"application/json", "text/html"}, false},
+		// q=0 means "not acceptable", so the range is dropped.
+		{"application/json;q=0", []string{}, true},
+		{"application/json;q=0.0, text/html;q=0.5", []string{"text/html"}, true},
+		// Parameter names are case-insensitive.
+		{"application/json;Q=0.4, text/html;q=0.9", []string{"text/html", "application/json"}, false},
+		{"application/json;Q=0", []string{}, true},
+		// Malformed q-values keep the default of 1 instead of becoming
+		// a sort key outside the grammar (NaN breaks the comparison).
+		{"text/plain;q=0.5, application/json;q=NaN", []string{"application/json", "text/plain"}, false},
+		{"text/plain;q=0.5, application/json;q=Inf", []string{"application/json", "text/plain"}, false},
+		{"text/plain;q=0.5, application/json;q=-0.5", []string{"application/json", "text/plain"}, false},
+		{"text/plain;q=0.5, application/json;q=2", []string{"application/json", "text/plain"}, false},
+		{"application/json;q=banana", []string{"application/json"}, false},
+		{"", []string{}, false},
+	}
+
+	for _, tt := range tests {
+		got, refused := parseAccept(tt.header)
+		assert.Equal(t, tt.want, got, tt.header)
+		assert.Equal(t, tt.refused, refused, tt.header)
+	}
 }
 
 func TestChooseData(t *testing.T) {
