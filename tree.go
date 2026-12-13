@@ -548,7 +548,7 @@ walk: // Outer loop for walking the tree
 						// the trimmed path is served (an empty param value
 						// or a missing handler upstream would not be).
 						if len(path) == end+1 && len(fullPath) > 1 {
-							if trimmed := strings.TrimSuffix(fullPath, "/"); trimmed != fullPath {
+							if trimmed, ok := strings.CutSuffix(fullPath, "/"); ok {
 								var reWalk []skippedNode
 								value.tsr = treeRoot.getValue(trimmed, nil, &reWalk, unescape).handlers != nil
 							}
@@ -639,7 +639,7 @@ walk: // Outer loop for walking the tree
 			// may not serve it, as with "/admin//" against "/admin"
 			// plus "/admin/:category").
 			if path == "/" && n.nType != root && len(fullPath) > 1 {
-				if trimmed := strings.TrimSuffix(fullPath, "/"); trimmed != fullPath {
+				if trimmed, ok := strings.CutSuffix(fullPath, "/"); ok {
 					var reWalk []skippedNode
 					value.tsr = treeRoot.getValue(trimmed, nil, &reWalk, unescape).handlers != nil
 				}
@@ -670,7 +670,7 @@ walk: // Outer loop for walking the tree
 		// route - it was never matched - so verify against the tree
 		// instead of recommending blindly.
 		if !value.tsr && path == "/" && len(fullPath) > 1 {
-			if trimmed := strings.TrimSuffix(fullPath, "/"); trimmed != fullPath {
+			if trimmed, ok := strings.CutSuffix(fullPath, "/"); ok {
 				var reWalk []skippedNode
 				value.tsr = treeRoot.getValue(trimmed, nil, &reWalk, unescape).handlers != nil
 			}

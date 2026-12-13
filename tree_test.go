@@ -1216,7 +1216,8 @@ func TestFindCaseInsensitivePathParamChildren(t *testing.T) {
 
 	// The param node has two static children; the lookup must try all of
 	// them, not only the first one.
-	if out, found := tree.findCaseInsensitivePath("/INFO/0/PROJECT/go", true); !found || string(out) != "/info/0/project/go" {
+	out, found := tree.findCaseInsensitivePath("/INFO/0/PROJECT/go", true)
+	if !found || string(out) != "/info/0/project/go" {
 		t.Fatalf("findCaseInsensitivePath = %q, %v; want %q, true", out, found, "/info/0/project/go")
 	}
 

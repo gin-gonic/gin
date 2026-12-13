@@ -138,7 +138,7 @@ func parseAcceptSpecs(acceptHeader string) []acceptSpec {
 		// ParseFloat accepts (NaN, Inf): NaN in particular would make
 		// the comparison below inconsistent.
 		q := 1.0
-		for _, p := range strings.Split(params, ";") {
+		for p := range strings.SplitSeq(params, ";") {
 			// Parameter names are case-insensitive, so "Q=0.5" is valid.
 			name, value, ok := strings.Cut(p, "=")
 			if !ok || !strings.EqualFold(strings.TrimSpace(name), "q") {
