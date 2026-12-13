@@ -1210,7 +1210,8 @@ func TestFindCaseInsensitivePathParamChildren(t *testing.T) {
 
 	// "/info/0" is not a registered route: the lookup must not recommend
 	// a redirect to it.
-	if out, found := tree.findCaseInsensitivePath("/INFO/0/", true); found && string(out) == "/info/0" {
+	if out, found := tree.findCaseInsensitivePath("/INFO/0/", true); found &&
+		string(out) == "/info/0" {
 		t.Fatalf("recommended redirect to unserved path %q", out)
 	}
 
@@ -1218,7 +1219,8 @@ func TestFindCaseInsensitivePathParamChildren(t *testing.T) {
 	// them, not only the first one.
 	out, found := tree.findCaseInsensitivePath("/INFO/0/PROJECT/go", true)
 	if !found || string(out) != "/info/0/project/go" {
-		t.Fatalf("findCaseInsensitivePath = %q, %v; want %q, true", out, found, "/info/0/project/go")
+		t.Fatalf("findCaseInsensitivePath = %q, %v; want %q, true",
+			out, found, "/info/0/project/go")
 	}
 
 	// Trimming a trailing slash below a param node is only valid when the
@@ -1227,7 +1229,8 @@ func TestFindCaseInsensitivePathParamChildren(t *testing.T) {
 	for _, route := range []string{"/info/:user", "/info/:user/public"} {
 		tree2.addRoute(route, fakeHandler(route))
 	}
-	if out, found := tree2.findCaseInsensitivePath("/INFO/0/", true); !found || string(out) != "/info/0" {
+	if out, found := tree2.findCaseInsensitivePath("/INFO/0/", true); !found ||
+		string(out) != "/info/0" {
 		t.Fatalf("findCaseInsensitivePath = %q, %v; want %q, true", out, found, "/info/0")
 	}
 }

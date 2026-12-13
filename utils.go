@@ -144,7 +144,8 @@ func parseAcceptSpecs(acceptHeader string) []acceptSpec {
 			if !ok || !strings.EqualFold(strings.TrimSpace(name), "q") {
 				continue
 			}
-			if v, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && v >= 0 && v <= 1 {
+			v, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			if err == nil && v >= 0 && v <= 1 {
 				q = v
 			}
 		}
@@ -188,7 +189,8 @@ func matchSpecificity(accept, offer string) int {
 		return -1
 	}
 	if strings.HasSuffix(accept, "/*") {
-		if len(offer) >= len(accept)-1 && strings.EqualFold(accept[:len(accept)-1], offer[:len(accept)-1]) {
+		prefix := accept[:len(accept)-1]
+		if len(offer) >= len(prefix) && strings.EqualFold(prefix, offer[:len(prefix)]) {
 			return 1
 		}
 		return -1

@@ -550,7 +550,8 @@ walk: // Outer loop for walking the tree
 						if len(path) == end+1 && len(fullPath) > 1 {
 							if trimmed, ok := strings.CutSuffix(fullPath, "/"); ok {
 								var reWalk []skippedNode
-								value.tsr = treeRoot.getValue(trimmed, nil, &reWalk, unescape).handlers != nil
+								reWalkValue := treeRoot.getValue(trimmed, nil, &reWalk, unescape)
+								value.tsr = reWalkValue.handlers != nil
 							}
 						}
 						return value
@@ -641,7 +642,8 @@ walk: // Outer loop for walking the tree
 			if path == "/" && n.nType != root && len(fullPath) > 1 {
 				if trimmed, ok := strings.CutSuffix(fullPath, "/"); ok {
 					var reWalk []skippedNode
-					value.tsr = treeRoot.getValue(trimmed, nil, &reWalk, unescape).handlers != nil
+					reWalkValue := treeRoot.getValue(trimmed, nil, &reWalk, unescape)
+					value.tsr = reWalkValue.handlers != nil
 				}
 				return value
 			}
@@ -672,7 +674,8 @@ walk: // Outer loop for walking the tree
 		if !value.tsr && path == "/" && len(fullPath) > 1 {
 			if trimmed, ok := strings.CutSuffix(fullPath, "/"); ok {
 				var reWalk []skippedNode
-				value.tsr = treeRoot.getValue(trimmed, nil, &reWalk, unescape).handlers != nil
+				reWalkValue := treeRoot.getValue(trimmed, nil, &reWalk, unescape)
+				value.tsr = reWalkValue.handlers != nil
 			}
 		}
 
