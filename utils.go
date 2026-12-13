@@ -110,16 +110,18 @@ func chooseData(custom, wildcard any) any {
 	panic("negotiation config is invalid")
 }
 
-// parseAccept returns the media ranges of an Accept header ordered by
-// descending q-value (RFC 7231 section 5.3.1). Ranges marked q=0 are
-// left out because they are not acceptable rather than least preferred,
-// and refused reports whether the header refused at least one range,
-// which tells an explicit refusal apart from a request without a header.
-func parseAccept(acceptHeader string) (accepted []string, refused bool) {
-	type acceptSpec struct {
-		value string
-		q     float64
-	}
+// acceptSpec is one media range of an Accept header with its q-value.
+type acceptSpec struct {
+	value string
+	q     float64
+}
+
+// parseAcceptSpecs returns every media range of an Accept header ordered by
+// descending q-value (RFC 7231 section 5.3.1). Ranges marked q=0 are kept:
+// a refusal has to survive as a range, so that the most specific range
+// matching an offer decides whether it is acceptable, and a wildcard in the
+// same header cannot re-admit a format the client refused by name.
+func parseAcceptSpecs(acceptHeader string) []acceptSpec {
 	parts := strings.Split(acceptHeader, ",")
 	specs := make([]acceptSpec, 0, len(parts))
 	for _, part := range parts {
@@ -146,20 +148,80 @@ func parseAccept(acceptHeader string) (accepted []string, refused bool) {
 				q = v
 			}
 		}
-		if q == 0 {
-			refused = true
-			continue
-		}
 		specs = append(specs, acceptSpec{part, q})
 	}
 	// Higher q-values are preferred; the sort is stable so that media
 	// ranges with equal q-values keep their order in the header.
 	sort.SliceStable(specs, func(i, j int) bool { return specs[i].q > specs[j].q })
+	return specs
+}
+
+// parseAccept returns the media ranges of an Accept header ordered by
+// descending q-value (RFC 7231 section 5.3.1). Ranges marked q=0 are
+// left out because they are not acceptable rather than least preferred,
+// and refused reports whether the header refused at least one range,
+// which tells an explicit refusal apart from a request without a header.
+func parseAccept(acceptHeader string) (accepted []string, refused bool) {
+	specs := parseAcceptSpecs(acceptHeader)
 	accepted = make([]string, 0, len(specs))
 	for _, s := range specs {
+		if s.q == 0 {
+			refused = true
+			continue
+		}
 		accepted = append(accepted, s.value)
 	}
 	return accepted, refused
+}
+
+// matchSpecificity reports how specifically a media range matches an offer:
+// 2 for the same media type, 1 for a type wildcard or a server-side wildcard
+// offer, 0 for "*/*", and -1 when the range does not match at all.
+func matchSpecificity(accept, offer string) int {
+	if accept == "*/*" || accept == "*" {
+		return 0
+	}
+	if i := strings.IndexByte(offer, '*'); i >= 0 {
+		if i <= len(accept) && strings.EqualFold(accept[:i], offer[:i]) {
+			return 1
+		}
+		return -1
+	}
+	if strings.HasSuffix(accept, "/*") {
+		if len(offer) >= len(accept)-1 && strings.EqualFold(accept[:len(accept)-1], offer[:len(accept)-1]) {
+			return 1
+		}
+		return -1
+	}
+	if strings.EqualFold(accept, offer) {
+		return 2
+	}
+	return -1
+}
+
+// negotiateAccept returns the offered format with the highest q-value, using
+// the most specific range that matches it, as RFC 7231 section 5.3.1 asks.
+// It returns "" when every offer is refused or unmatched.
+func negotiateAccept(specs []acceptSpec, offered []string) string {
+	best := ""
+	bestQ := 0.0
+	bestOrder := len(specs)
+	for _, offer := range offered {
+		q, order := 0.0, len(specs)
+		specificity := -1
+		for i, spec := range specs {
+			if s := matchSpecificity(spec.value, offer); s > specificity {
+				specificity, q, order = s, spec.q, i
+			}
+		}
+		if specificity < 0 || q <= 0 {
+			continue
+		}
+		if q > bestQ || (q == bestQ && order < bestOrder) {
+			best, bestQ, bestOrder = offer, q, order
+		}
+	}
+	return best
 }
 
 func lastChar(str string) uint8 {

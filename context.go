@@ -84,6 +84,10 @@ type Context struct {
 	// Accepted defines a list of manually accepted formats for content negotiation.
 	Accepted []string
 
+	// acceptSpecs holds the parsed Accept header, q=0 ranges included, so
+	// that a refusal decides its own media type instead of being dropped.
+	acceptSpecs []acceptSpec
+
 	// queryCache caches the query result from c.Request.URL.Query().
 	queryCache url.Values
 
@@ -1455,14 +1459,19 @@ func (c *Context) NegotiateFormat(offered ...string) string {
 	assert1(len(offered) > 0, "you must provide at least one offer")
 
 	if c.Accepted == nil {
-		accepted, refused := parseAccept(c.requestHeader("Accept"))
-		if refused && len(accepted) == 0 {
-			// Every media range the client named was refused with q=0,
-			// so none of the offered formats is acceptable. This is not
-			// cached: an empty c.Accepted would read as "no preference".
-			return ""
+		c.acceptSpecs = parseAcceptSpecs(c.requestHeader("Accept"))
+		c.Accepted = make([]string, 0, len(c.acceptSpecs))
+		for _, spec := range c.acceptSpecs {
+			if spec.q > 0 {
+				c.Accepted = append(c.Accepted, spec.value)
+			}
 		}
-		c.Accepted = accepted
+	}
+	if len(c.acceptSpecs) > 0 {
+		// Every range the header names is matched against each offer, so a
+		// q=0 refusal keeps winning over a wildcard for its own media type
+		// and a header that refuses everything negotiates nothing.
+		return negotiateAccept(c.acceptSpecs, offered)
 	}
 	if len(c.Accepted) == 0 {
 		return offered[0]

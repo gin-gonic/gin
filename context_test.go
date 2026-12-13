@@ -2005,6 +2005,30 @@ func TestContextNegotiationFormatCustom(t *testing.T) {
 	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON)) //nolint:testifylint
 }
 
+// A range refused with q=0 decides its own media type: the most specific
+// matching range wins, so a wildcard in the same header cannot re-admit a
+// format the client refused by name (RFC 7231 section 5.3.1).
+func TestContextNegotiationFormatRefusedRangeWithWildcard(t *testing.T) {
+	cases := []struct {
+		accept  string
+		offered []string
+		want    string
+	}{
+		{"text/html;q=0", []string{MIMEHTML}, ""},
+		{"text/html;q=0, */*;q=0.5", []string{MIMEHTML}, ""},
+		{"application/json;q=0, */*;q=0.5", []string{MIMEJSON, MIMEHTML}, MIMEHTML},
+		{"text/*;q=0, */*;q=0.5", []string{MIMEHTML}, ""},
+		{"text/*;q=0, */*;q=0.5", []string{MIMEHTML, MIMEJSON}, MIMEJSON},
+		{"*/*;q=0.5, application/json;q=0", []string{MIMEJSON}, ""},
+	}
+	for _, tt := range cases {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+		c.Request.Header.Add("Accept", tt.accept)
+		assert.Equal(t, tt.want, c.NegotiateFormat(tt.offered...), tt.accept)
+	}
+}
+
 func TestContextNegotiationFormat2(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
