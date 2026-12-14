@@ -49,16 +49,22 @@ func checkRequests(t *testing.T, tree *node, requests testRequests, unescapes ..
 	for _, request := range requests {
 		value := tree.getValue(request.path, getParams(), getSkippedNodes(), unescape)
 
-		if value.handlers == nil {
+		switch {
+		case value.handlers == nil:
 			if !request.nilHandler {
 				t.Errorf("handle mismatch for route '%s': Expected non-nil handle", request.path)
 			}
-		} else if request.nilHandler {
+		case request.nilHandler:
 			t.Errorf("handle mismatch for route '%s': Expected nil handle", request.path)
-		} else {
+		default:
 			value.handlers[0](nil)
 			if fakeHandlerValue != request.route {
-				t.Errorf("handle mismatch for route '%s': Wrong handle (%s != %s)", request.path, fakeHandlerValue, request.route)
+				t.Errorf(
+					"handle mismatch for route '%s': Wrong handle (%s != %s)",
+					request.path,
+					fakeHandlerValue,
+					request.route,
+				)
 			}
 		}
 
@@ -67,7 +73,6 @@ func checkRequests(t *testing.T, tree *node, requests testRequests, unescapes ..
 				t.Errorf("Params mismatch for route '%s'", request.path)
 			}
 		}
-
 	}
 }
 
@@ -204,29 +209,87 @@ func TestTreeWildcard(t *testing.T) {
 		{"/", false, "/", nil},
 		{"/cmd/test", true, "/cmd/:tool/", Params{Param{"tool", "test"}}},
 		{"/cmd/test/", false, "/cmd/:tool/", Params{Param{"tool", "test"}}},
-		{"/cmd/test/3", false, "/cmd/:tool/:sub", Params{Param{Key: "tool", Value: "test"}, Param{Key: "sub", Value: "3"}}},
+		{
+			"/cmd/test/3",
+			false,
+			"/cmd/:tool/:sub",
+			Params{Param{Key: "tool", Value: "test"}, Param{Key: "sub", Value: "3"}},
+		},
 		{"/cmd/who", true, "/cmd/:tool/", Params{Param{"tool", "who"}}},
 		{"/cmd/who/", false, "/cmd/:tool/", Params{Param{"tool", "who"}}},
 		{"/cmd/whoami", false, "/cmd/whoami", nil},
 		{"/cmd/whoami/", true, "/cmd/whoami", nil},
-		{"/cmd/whoami/r", false, "/cmd/:tool/:sub", Params{Param{Key: "tool", Value: "whoami"}, Param{Key: "sub", Value: "r"}}},
-		{"/cmd/whoami/r/", true, "/cmd/:tool/:sub", Params{Param{Key: "tool", Value: "whoami"}, Param{Key: "sub", Value: "r"}}},
+		{
+			"/cmd/whoami/r",
+			false,
+			"/cmd/:tool/:sub",
+			Params{Param{Key: "tool", Value: "whoami"}, Param{Key: "sub", Value: "r"}},
+		},
+		{
+			"/cmd/whoami/r/",
+			true,
+			"/cmd/:tool/:sub",
+			Params{Param{Key: "tool", Value: "whoami"}, Param{Key: "sub", Value: "r"}},
+		},
 		{"/cmd/whoami/root", false, "/cmd/whoami/root", nil},
 		{"/cmd/whoami/root/", false, "/cmd/whoami/root/", nil},
 		{"/src/", false, "/src/*filepath", Params{Param{Key: "filepath", Value: "/"}}},
-		{"/src/some/file.png", false, "/src/*filepath", Params{Param{Key: "filepath", Value: "/some/file.png"}}},
+		{
+			"/src/some/file.png",
+			false,
+			"/src/*filepath",
+			Params{Param{Key: "filepath", Value: "/some/file.png"}},
+		},
 		{"/search/", false, "/search/", nil},
-		{"/search/someth!ng+in+ünìcodé", false, "/search/:query", Params{Param{Key: "query", Value: "someth!ng+in+ünìcodé"}}},
-		{"/search/someth!ng+in+ünìcodé/", true, "", Params{Param{Key: "query", Value: "someth!ng+in+ünìcodé"}}},
+		{
+			"/search/someth!ng+in+ünìcodé",
+			false,
+			"/search/:query",
+			Params{Param{Key: "query", Value: "someth!ng+in+ünìcodé"}},
+		},
+		{
+			"/search/someth!ng+in+ünìcodé/",
+			true,
+			"",
+			Params{Param{Key: "query", Value: "someth!ng+in+ünìcodé"}},
+		},
 		{"/search/gin", false, "/search/:query", Params{Param{"query", "gin"}}},
 		{"/search/gin-gonic", false, "/search/gin-gonic", nil},
 		{"/search/google", false, "/search/google", nil},
 		{"/user_gopher", false, "/user_:name", Params{Param{Key: "name", Value: "gopher"}}},
-		{"/user_gopher/about", false, "/user_:name/about", Params{Param{Key: "name", Value: "gopher"}}},
-		{"/files/js/inc/framework.js", false, "/files/:dir/*filepath", Params{Param{Key: "dir", Value: "js"}, Param{Key: "filepath", Value: "/inc/framework.js"}}},
-		{"/info/gordon/public", false, "/info/:user/public", Params{Param{Key: "user", Value: "gordon"}}},
-		{"/info/gordon/project/go", false, "/info/:user/project/:project", Params{Param{Key: "user", Value: "gordon"}, Param{Key: "project", Value: "go"}}},
-		{"/info/gordon/project/golang", false, "/info/:user/project/golang", Params{Param{Key: "user", Value: "gordon"}}},
+		{
+			"/user_gopher/about",
+			false,
+			"/user_:name/about",
+			Params{Param{Key: "name", Value: "gopher"}},
+		},
+		{
+			"/files/js/inc/framework.js",
+			false,
+			"/files/:dir/*filepath",
+			Params{
+				Param{Key: "dir", Value: "js"},
+				Param{Key: "filepath", Value: "/inc/framework.js"},
+			},
+		},
+		{
+			"/info/gordon/public",
+			false,
+			"/info/:user/public",
+			Params{Param{Key: "user", Value: "gordon"}},
+		},
+		{
+			"/info/gordon/project/go",
+			false,
+			"/info/:user/project/:project",
+			Params{Param{Key: "user", Value: "gordon"}, Param{Key: "project", Value: "go"}},
+		},
+		{
+			"/info/gordon/project/golang",
+			false,
+			"/info/:user/project/golang",
+			Params{Param{Key: "user", Value: "gordon"}},
+		},
 		{"/aa/aa", false, "/aa/*xx", Params{Param{Key: "xx", Value: "/aa"}}},
 		{"/ab/ab", false, "/ab/*xx", Params{Param{Key: "xx", Value: "/ab"}}},
 		{"/a", false, "/:cc", Params{Param{Key: "cc", Value: "a"}}},
@@ -250,14 +313,24 @@ func TestTreeWildcard(t *testing.T) {
 		{"/a/cc", false, "/:cc/cc", Params{Param{Key: "cc", Value: "a"}}},
 		{"/c1/d/e", false, "/c1/:dd/e", Params{Param{Key: "dd", Value: "d"}}},
 		{"/c1/d/e1", false, "/c1/:dd/e1", Params{Param{Key: "dd", Value: "d"}}},
-		{"/c1/d/ee", false, "/:cc/:dd/ee", Params{Param{Key: "cc", Value: "c1"}, Param{Key: "dd", Value: "d"}}},
+		{
+			"/c1/d/ee",
+			false,
+			"/:cc/:dd/ee",
+			Params{Param{Key: "cc", Value: "c1"}, Param{Key: "dd", Value: "d"}},
+		},
 		{"/cc/cc", false, "/:cc/cc", Params{Param{Key: "cc", Value: "cc"}}},
 		{"/ccc/cc", false, "/:cc/cc", Params{Param{Key: "cc", Value: "ccc"}}},
 		{"/deedwjfs/cc", false, "/:cc/cc", Params{Param{Key: "cc", Value: "deedwjfs"}}},
 		{"/acllcc/cc", false, "/:cc/cc", Params{Param{Key: "cc", Value: "acllcc"}}},
 		{"/get/test/abc/", false, "/get/test/abc/", nil},
 		{"/get/te/abc/", false, "/get/:param/abc/", Params{Param{Key: "param", Value: "te"}}},
-		{"/get/testaa/abc/", false, "/get/:param/abc/", Params{Param{Key: "param", Value: "testaa"}}},
+		{
+			"/get/testaa/abc/",
+			false,
+			"/get/:param/abc/",
+			Params{Param{Key: "param", Value: "testaa"}},
+		},
 		{"/get/xx/abc/", false, "/get/:param/abc/", Params{Param{Key: "param", Value: "xx"}}},
 		{"/get/tt/abc/", false, "/get/:param/abc/", Params{Param{Key: "param", Value: "tt"}}},
 		{"/get/a/abc/", false, "/get/:param/abc/", Params{Param{Key: "param", Value: "a"}}},
@@ -265,15 +338,81 @@ func TestTreeWildcard(t *testing.T) {
 		{"/get/aa/abc/", false, "/get/:param/abc/", Params{Param{Key: "param", Value: "aa"}}},
 		{"/get/abas/abc/", false, "/get/:param/abc/", Params{Param{Key: "param", Value: "abas"}}},
 		{"/something/secondthing/test", false, "/something/secondthing/test", nil},
-		{"/something/abcdad/thirdthing", false, "/something/:paramname/thirdthing", Params{Param{Key: "paramname", Value: "abcdad"}}},
-		{"/something/secondthingaaaa/thirdthing", false, "/something/:paramname/thirdthing", Params{Param{Key: "paramname", Value: "secondthingaaaa"}}},
-		{"/something/se/thirdthing", false, "/something/:paramname/thirdthing", Params{Param{Key: "paramname", Value: "se"}}},
-		{"/something/s/thirdthing", false, "/something/:paramname/thirdthing", Params{Param{Key: "paramname", Value: "s"}}},
-		{"/c/d/ee", false, "/:cc/:dd/ee", Params{Param{Key: "cc", Value: "c"}, Param{Key: "dd", Value: "d"}}},
-		{"/c/d/e/ff", false, "/:cc/:dd/:ee/ff", Params{Param{Key: "cc", Value: "c"}, Param{Key: "dd", Value: "d"}, Param{Key: "ee", Value: "e"}}},
-		{"/c/d/e/f/gg", false, "/:cc/:dd/:ee/:ff/gg", Params{Param{Key: "cc", Value: "c"}, Param{Key: "dd", Value: "d"}, Param{Key: "ee", Value: "e"}, Param{Key: "ff", Value: "f"}}},
-		{"/c/d/e/f/g/hh", false, "/:cc/:dd/:ee/:ff/:gg/hh", Params{Param{Key: "cc", Value: "c"}, Param{Key: "dd", Value: "d"}, Param{Key: "ee", Value: "e"}, Param{Key: "ff", Value: "f"}, Param{Key: "gg", Value: "g"}}},
-		{"/cc/dd/ee/ff/gg/hh", false, "/:cc/:dd/:ee/:ff/:gg/hh", Params{Param{Key: "cc", Value: "cc"}, Param{Key: "dd", Value: "dd"}, Param{Key: "ee", Value: "ee"}, Param{Key: "ff", Value: "ff"}, Param{Key: "gg", Value: "gg"}}},
+		{
+			"/something/abcdad/thirdthing",
+			false,
+			"/something/:paramname/thirdthing",
+			Params{Param{Key: "paramname", Value: "abcdad"}},
+		},
+		{
+			"/something/secondthingaaaa/thirdthing",
+			false,
+			"/something/:paramname/thirdthing",
+			Params{Param{Key: "paramname", Value: "secondthingaaaa"}},
+		},
+		{
+			"/something/se/thirdthing",
+			false,
+			"/something/:paramname/thirdthing",
+			Params{Param{Key: "paramname", Value: "se"}},
+		},
+		{
+			"/something/s/thirdthing",
+			false,
+			"/something/:paramname/thirdthing",
+			Params{Param{Key: "paramname", Value: "s"}},
+		},
+		{
+			"/c/d/ee",
+			false,
+			"/:cc/:dd/ee",
+			Params{Param{Key: "cc", Value: "c"}, Param{Key: "dd", Value: "d"}},
+		},
+		{
+			"/c/d/e/ff",
+			false,
+			"/:cc/:dd/:ee/ff",
+			Params{
+				Param{Key: "cc", Value: "c"},
+				Param{Key: "dd", Value: "d"},
+				Param{Key: "ee", Value: "e"},
+			},
+		},
+		{
+			"/c/d/e/f/gg",
+			false,
+			"/:cc/:dd/:ee/:ff/gg",
+			Params{
+				Param{Key: "cc", Value: "c"},
+				Param{Key: "dd", Value: "d"},
+				Param{Key: "ee", Value: "e"},
+				Param{Key: "ff", Value: "f"},
+			},
+		},
+		{
+			"/c/d/e/f/g/hh",
+			false,
+			"/:cc/:dd/:ee/:ff/:gg/hh",
+			Params{
+				Param{Key: "cc", Value: "c"},
+				Param{Key: "dd", Value: "d"},
+				Param{Key: "ee", Value: "e"},
+				Param{Key: "ff", Value: "f"},
+				Param{Key: "gg", Value: "g"},
+			},
+		},
+		{
+			"/cc/dd/ee/ff/gg/hh",
+			false,
+			"/:cc/:dd/:ee/:ff/:gg/hh",
+			Params{
+				Param{Key: "cc", Value: "cc"},
+				Param{Key: "dd", Value: "dd"},
+				Param{Key: "ee", Value: "ee"},
+				Param{Key: "ff", Value: "ff"},
+				Param{Key: "gg", Value: "gg"},
+			},
+		},
 		{"/get/abc", false, "/get/abc", nil},
 		{"/get/a", false, "/get/:param", Params{Param{Key: "param", Value: "a"}}},
 		{"/get/abz", false, "/get/:param", Params{Param{Key: "param", Value: "abz"}}},
@@ -283,41 +422,196 @@ func TestTreeWildcard(t *testing.T) {
 		{"/get/abc/12", false, "/get/abc/:param", Params{Param{Key: "param", Value: "12"}}},
 		{"/get/abc/123ab", false, "/get/abc/:param", Params{Param{Key: "param", Value: "123ab"}}},
 		{"/get/abc/xyz", false, "/get/abc/:param", Params{Param{Key: "param", Value: "xyz"}}},
-		{"/get/abc/123abcddxx", false, "/get/abc/:param", Params{Param{Key: "param", Value: "123abcddxx"}}},
+		{
+			"/get/abc/123abcddxx",
+			false,
+			"/get/abc/:param",
+			Params{Param{Key: "param", Value: "123abcddxx"}},
+		},
 		{"/get/abc/123abc/xxx8", false, "/get/abc/123abc/xxx8", nil},
-		{"/get/abc/123abc/x", false, "/get/abc/123abc/:param", Params{Param{Key: "param", Value: "x"}}},
-		{"/get/abc/123abc/xxx", false, "/get/abc/123abc/:param", Params{Param{Key: "param", Value: "xxx"}}},
-		{"/get/abc/123abc/abc", false, "/get/abc/123abc/:param", Params{Param{Key: "param", Value: "abc"}}},
-		{"/get/abc/123abc/xxx8xxas", false, "/get/abc/123abc/:param", Params{Param{Key: "param", Value: "xxx8xxas"}}},
+		{
+			"/get/abc/123abc/x",
+			false,
+			"/get/abc/123abc/:param",
+			Params{Param{Key: "param", Value: "x"}},
+		},
+		{
+			"/get/abc/123abc/xxx",
+			false,
+			"/get/abc/123abc/:param",
+			Params{Param{Key: "param", Value: "xxx"}},
+		},
+		{
+			"/get/abc/123abc/abc",
+			false,
+			"/get/abc/123abc/:param",
+			Params{Param{Key: "param", Value: "abc"}},
+		},
+		{
+			"/get/abc/123abc/xxx8xxas",
+			false,
+			"/get/abc/123abc/:param",
+			Params{Param{Key: "param", Value: "xxx8xxas"}},
+		},
 		{"/get/abc/123abc/xxx8/1234", false, "/get/abc/123abc/xxx8/1234", nil},
-		{"/get/abc/123abc/xxx8/1", false, "/get/abc/123abc/xxx8/:param", Params{Param{Key: "param", Value: "1"}}},
-		{"/get/abc/123abc/xxx8/123", false, "/get/abc/123abc/xxx8/:param", Params{Param{Key: "param", Value: "123"}}},
-		{"/get/abc/123abc/xxx8/78k", false, "/get/abc/123abc/xxx8/:param", Params{Param{Key: "param", Value: "78k"}}},
-		{"/get/abc/123abc/xxx8/1234xxxd", false, "/get/abc/123abc/xxx8/:param", Params{Param{Key: "param", Value: "1234xxxd"}}},
+		{
+			"/get/abc/123abc/xxx8/1",
+			false,
+			"/get/abc/123abc/xxx8/:param",
+			Params{Param{Key: "param", Value: "1"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/123",
+			false,
+			"/get/abc/123abc/xxx8/:param",
+			Params{Param{Key: "param", Value: "123"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/78k",
+			false,
+			"/get/abc/123abc/xxx8/:param",
+			Params{Param{Key: "param", Value: "78k"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/1234xxxd",
+			false,
+			"/get/abc/123abc/xxx8/:param",
+			Params{Param{Key: "param", Value: "1234xxxd"}},
+		},
 		{"/get/abc/123abc/xxx8/1234/ffas", false, "/get/abc/123abc/xxx8/1234/ffas", nil},
-		{"/get/abc/123abc/xxx8/1234/f", false, "/get/abc/123abc/xxx8/1234/:param", Params{Param{Key: "param", Value: "f"}}},
-		{"/get/abc/123abc/xxx8/1234/ffa", false, "/get/abc/123abc/xxx8/1234/:param", Params{Param{Key: "param", Value: "ffa"}}},
-		{"/get/abc/123abc/xxx8/1234/kka", false, "/get/abc/123abc/xxx8/1234/:param", Params{Param{Key: "param", Value: "kka"}}},
-		{"/get/abc/123abc/xxx8/1234/ffas321", false, "/get/abc/123abc/xxx8/1234/:param", Params{Param{Key: "param", Value: "ffas321"}}},
+		{
+			"/get/abc/123abc/xxx8/1234/f",
+			false,
+			"/get/abc/123abc/xxx8/1234/:param",
+			Params{Param{Key: "param", Value: "f"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/1234/ffa",
+			false,
+			"/get/abc/123abc/xxx8/1234/:param",
+			Params{Param{Key: "param", Value: "ffa"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/1234/kka",
+			false,
+			"/get/abc/123abc/xxx8/1234/:param",
+			Params{Param{Key: "param", Value: "kka"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/1234/ffas321",
+			false,
+			"/get/abc/123abc/xxx8/1234/:param",
+			Params{Param{Key: "param", Value: "ffas321"}},
+		},
 		{"/get/abc/123abc/xxx8/1234/kkdd/12c", false, "/get/abc/123abc/xxx8/1234/kkdd/12c", nil},
-		{"/get/abc/123abc/xxx8/1234/kkdd/1", false, "/get/abc/123abc/xxx8/1234/kkdd/:param", Params{Param{Key: "param", Value: "1"}}},
-		{"/get/abc/123abc/xxx8/1234/kkdd/12", false, "/get/abc/123abc/xxx8/1234/kkdd/:param", Params{Param{Key: "param", Value: "12"}}},
-		{"/get/abc/123abc/xxx8/1234/kkdd/12b", false, "/get/abc/123abc/xxx8/1234/kkdd/:param", Params{Param{Key: "param", Value: "12b"}}},
-		{"/get/abc/123abc/xxx8/1234/kkdd/34", false, "/get/abc/123abc/xxx8/1234/kkdd/:param", Params{Param{Key: "param", Value: "34"}}},
-		{"/get/abc/123abc/xxx8/1234/kkdd/12c2e3", false, "/get/abc/123abc/xxx8/1234/kkdd/:param", Params{Param{Key: "param", Value: "12c2e3"}}},
-		{"/get/abc/12/test", false, "/get/abc/:param/test", Params{Param{Key: "param", Value: "12"}}},
-		{"/get/abc/123abdd/test", false, "/get/abc/:param/test", Params{Param{Key: "param", Value: "123abdd"}}},
-		{"/get/abc/123abdddf/test", false, "/get/abc/:param/test", Params{Param{Key: "param", Value: "123abdddf"}}},
-		{"/get/abc/123ab/test", false, "/get/abc/:param/test", Params{Param{Key: "param", Value: "123ab"}}},
-		{"/get/abc/123abgg/test", false, "/get/abc/:param/test", Params{Param{Key: "param", Value: "123abgg"}}},
-		{"/get/abc/123abff/test", false, "/get/abc/:param/test", Params{Param{Key: "param", Value: "123abff"}}},
-		{"/get/abc/123abffff/test", false, "/get/abc/:param/test", Params{Param{Key: "param", Value: "123abffff"}}},
-		{"/get/abc/123abd/test", false, "/get/abc/123abd/:param", Params{Param{Key: "param", Value: "test"}}},
-		{"/get/abc/123abddd/test", false, "/get/abc/123abddd/:param", Params{Param{Key: "param", Value: "test"}}},
-		{"/get/abc/123/test22", false, "/get/abc/123/:param", Params{Param{Key: "param", Value: "test22"}}},
-		{"/get/abc/123abg/test", false, "/get/abc/123abg/:param", Params{Param{Key: "param", Value: "test"}}},
-		{"/get/abc/123abf/testss", false, "/get/abc/123abf/:param", Params{Param{Key: "param", Value: "testss"}}},
-		{"/get/abc/123abfff/te", false, "/get/abc/123abfff/:param", Params{Param{Key: "param", Value: "te"}}},
+		{
+			"/get/abc/123abc/xxx8/1234/kkdd/1",
+			false,
+			"/get/abc/123abc/xxx8/1234/kkdd/:param",
+			Params{Param{Key: "param", Value: "1"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/1234/kkdd/12",
+			false,
+			"/get/abc/123abc/xxx8/1234/kkdd/:param",
+			Params{Param{Key: "param", Value: "12"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/1234/kkdd/12b",
+			false,
+			"/get/abc/123abc/xxx8/1234/kkdd/:param",
+			Params{Param{Key: "param", Value: "12b"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/1234/kkdd/34",
+			false,
+			"/get/abc/123abc/xxx8/1234/kkdd/:param",
+			Params{Param{Key: "param", Value: "34"}},
+		},
+		{
+			"/get/abc/123abc/xxx8/1234/kkdd/12c2e3",
+			false,
+			"/get/abc/123abc/xxx8/1234/kkdd/:param",
+			Params{Param{Key: "param", Value: "12c2e3"}},
+		},
+		{
+			"/get/abc/12/test",
+			false,
+			"/get/abc/:param/test",
+			Params{Param{Key: "param", Value: "12"}},
+		},
+		{
+			"/get/abc/123abdd/test",
+			false,
+			"/get/abc/:param/test",
+			Params{Param{Key: "param", Value: "123abdd"}},
+		},
+		{
+			"/get/abc/123abdddf/test",
+			false,
+			"/get/abc/:param/test",
+			Params{Param{Key: "param", Value: "123abdddf"}},
+		},
+		{
+			"/get/abc/123ab/test",
+			false,
+			"/get/abc/:param/test",
+			Params{Param{Key: "param", Value: "123ab"}},
+		},
+		{
+			"/get/abc/123abgg/test",
+			false,
+			"/get/abc/:param/test",
+			Params{Param{Key: "param", Value: "123abgg"}},
+		},
+		{
+			"/get/abc/123abff/test",
+			false,
+			"/get/abc/:param/test",
+			Params{Param{Key: "param", Value: "123abff"}},
+		},
+		{
+			"/get/abc/123abffff/test",
+			false,
+			"/get/abc/:param/test",
+			Params{Param{Key: "param", Value: "123abffff"}},
+		},
+		{
+			"/get/abc/123abd/test",
+			false,
+			"/get/abc/123abd/:param",
+			Params{Param{Key: "param", Value: "test"}},
+		},
+		{
+			"/get/abc/123abddd/test",
+			false,
+			"/get/abc/123abddd/:param",
+			Params{Param{Key: "param", Value: "test"}},
+		},
+		{
+			"/get/abc/123/test22",
+			false,
+			"/get/abc/123/:param",
+			Params{Param{Key: "param", Value: "test22"}},
+		},
+		{
+			"/get/abc/123abg/test",
+			false,
+			"/get/abc/123abg/:param",
+			Params{Param{Key: "param", Value: "test"}},
+		},
+		{
+			"/get/abc/123abf/testss",
+			false,
+			"/get/abc/123abf/:param",
+			Params{Param{Key: "param", Value: "testss"}},
+		},
+		{
+			"/get/abc/123abfff/te",
+			false,
+			"/get/abc/123abfff/:param",
+			Params{Param{Key: "param", Value: "te"}},
+		},
 		{"/get/abc/escaped_colon/test\\:param", false, "/get/abc/escaped_colon/test\\:param", nil},
 	})
 
@@ -346,16 +640,67 @@ func TestUnescapeParameters(t *testing.T) {
 		{"/", false, "/", nil},
 		{"/cmd/test/", false, "/cmd/:tool/", Params{Param{Key: "tool", Value: "test"}}},
 		{"/cmd/test", true, "", Params{Param{Key: "tool", Value: "test"}}},
-		{"/src/some/file.png", false, "/src/*filepath", Params{Param{Key: "filepath", Value: "/some/file.png"}}},
-		{"/src/some/file+test.png", false, "/src/*filepath", Params{Param{Key: "filepath", Value: "/some/file test.png"}}},
-		{"/src/some/file++++%%%%test.png", false, "/src/*filepath", Params{Param{Key: "filepath", Value: "/some/file++++%%%%test.png"}}},
-		{"/src/some/file%2Ftest.png", false, "/src/*filepath", Params{Param{Key: "filepath", Value: "/some/file/test.png"}}},
-		{"/search/someth!ng+in+ünìcodé", false, "/search/:query", Params{Param{Key: "query", Value: "someth!ng in ünìcodé"}}},
-		{"/info/gordon/project/go", false, "/info/:user/project/:project", Params{Param{Key: "user", Value: "gordon"}, Param{Key: "project", Value: "go"}}},
-		{"/info/slash%2Fgordon", false, "/info/:user", Params{Param{Key: "user", Value: "slash/gordon"}}},
-		{"/info/slash%2Fgordon/project/Project%20%231", false, "/info/:user/project/:project", Params{Param{Key: "user", Value: "slash/gordon"}, Param{Key: "project", Value: "Project #1"}}},
+		{
+			"/src/some/file.png",
+			false,
+			"/src/*filepath",
+			Params{Param{Key: "filepath", Value: "/some/file.png"}},
+		},
+		{
+			"/src/some/file+test.png",
+			false,
+			"/src/*filepath",
+			Params{Param{Key: "filepath", Value: "/some/file test.png"}},
+		},
+		{
+			"/src/some/file++++%%%%test.png",
+			false,
+			"/src/*filepath",
+			Params{Param{Key: "filepath", Value: "/some/file++++%%%%test.png"}},
+		},
+		{
+			"/src/some/file%2Ftest.png",
+			false,
+			"/src/*filepath",
+			Params{Param{Key: "filepath", Value: "/some/file/test.png"}},
+		},
+		{
+			"/search/someth!ng+in+ünìcodé",
+			false,
+			"/search/:query",
+			Params{Param{Key: "query", Value: "someth!ng in ünìcodé"}},
+		},
+		{
+			"/info/gordon/project/go",
+			false,
+			"/info/:user/project/:project",
+			Params{Param{Key: "user", Value: "gordon"}, Param{Key: "project", Value: "go"}},
+		},
+		{
+			"/info/slash%2Fgordon",
+			false,
+			"/info/:user",
+			Params{Param{Key: "user", Value: "slash/gordon"}},
+		},
+		{
+			"/info/slash%2Fgordon/project/Project%20%231",
+			false,
+			"/info/:user/project/:project",
+			Params{
+				Param{Key: "user", Value: "slash/gordon"},
+				Param{Key: "project", Value: "Project #1"},
+			},
+		},
 		{"/info/slash%%%%", false, "/info/:user", Params{Param{Key: "user", Value: "slash%%%%"}}},
-		{"/info/slash%%%%2Fgordon/project/Project%%%%20%231", false, "/info/:user/project/:project", Params{Param{Key: "user", Value: "slash%%%%2Fgordon"}, Param{Key: "project", Value: "Project%%%%20%231"}}},
+		{
+			"/info/slash%%%%2Fgordon/project/Project%%%%20%231",
+			false,
+			"/info/:user/project/:project",
+			Params{
+				Param{Key: "user", Value: "slash%%%%2Fgordon"},
+				Param{Key: "project", Value: "Project%%%%20%231"},
+			},
+		},
 	}, unescape)
 
 	checkPriorities(t, tree)
@@ -367,7 +712,7 @@ func catchPanic(testFunc func()) (recv any) {
 	}()
 
 	testFunc()
-	return
+	return recv
 }
 
 type testRoute struct {
@@ -488,8 +833,18 @@ func TestTreeDuplicatePath(t *testing.T) {
 	checkRequests(t, tree, testRequests{
 		{"/", false, "/", nil},
 		{"/doc/", false, "/doc/", nil},
-		{"/src/some/file.png", false, "/src/*filepath", Params{Param{"filepath", "/some/file.png"}}},
-		{"/search/someth!ng+in+ünìcodé", false, "/search/:query", Params{Param{"query", "someth!ng+in+ünìcodé"}}},
+		{
+			"/src/some/file.png",
+			false,
+			"/src/*filepath",
+			Params{Param{"filepath", "/some/file.png"}},
+		},
+		{
+			"/search/someth!ng+in+ünìcodé",
+			false,
+			"/search/:query",
+			Params{Param{"query", "someth!ng+in+ünìcodé"}},
+		},
 		{"/user_gopher", false, "/user_:name", Params{Param{"name", "gopher"}}},
 	})
 }
@@ -973,7 +1328,8 @@ func TestTreeWildcardConflictEx(t *testing.T) {
 			tree.addRoute(conflict.route, fakeHandler(conflict.route))
 		})
 
-		if !regexp.MustCompile(fmt.Sprintf("'%s' in new path .* conflicts with existing wildcard '%s' in existing prefix '%s'", conflict.segPath, conflict.existSegPath, conflict.existPath)).MatchString(fmt.Sprint(recv)) {
+		if !regexp.MustCompile(fmt.Sprintf("'%s' in new path .* conflicts with existing wildcard '%s' in existing prefix '%s'", conflict.segPath, conflict.existSegPath, conflict.existPath)).
+			MatchString(fmt.Sprint(recv)) {
 			t.Fatalf("invalid wildcard conflict error (%v)", recv)
 		}
 	}

@@ -34,7 +34,13 @@ func debugPrintRoute(httpMethod, absolutePath string, handlers HandlersChain) {
 		nuHandlers := len(handlers)
 		handlerName := nameOfFunction(handlers.Last())
 		if DebugPrintRouteFunc == nil {
-			debugPrint("%-6s %-25s --> %s (%d handlers)\n", httpMethod, absolutePath, handlerName, nuHandlers)
+			debugPrint(
+				"%-6s %-25s --> %s (%d handlers)\n",
+				httpMethod,
+				absolutePath,
+				handlerName,
+				nuHandlers,
+			)
 		} else {
 			DebugPrintRouteFunc(httpMethod, absolutePath, handlerName, nuHandlers)
 		}
@@ -84,9 +90,11 @@ func debugPrintWARNINGDefault() {
 
 `)
 	}
-	debugPrint(`[WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.
+	debugPrint(
+		`[WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.
 
-`)
+`,
+	)
 }
 
 func debugPrintWARNINGNew() {
