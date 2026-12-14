@@ -131,6 +131,7 @@ func (c *Context) Copy() *Context {
 	cp.index = abortIndex
 	cp.handlers = nil
 	cp.fullPath = c.fullPath
+	cp.sameSite = c.sameSite
 
 	c.mu.RLock()
 	cp.Keys = maps.Clone(c.Keys)
