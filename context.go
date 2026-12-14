@@ -500,24 +500,20 @@ func (c *Context) Delete(key any) {
 /************ INPUT DATA ************/
 /************************************/
 
-// Param returns the value of the URL param.
-// It is a shortcut for c.Params.ByName(key)
+// Param returns the value of the first path parameter with the given name,
+// or an empty string if no parameter matches. It is a shortcut for c.Params.ByName(key).
 //
-//	router.GET("/user/:id", func(c *gin.Context) {
-//	    // a GET request to /user/john
-//	    id := c.Param("id") // id == "john"
-//	    // a GET request to /user/john/
-//	    id := c.Param("id") // id == "/john/"
-//	})
+// For the route "/user/:id", a request to "/user/john" yields "john" for c.Param("id").
+// For the route "/files/*path", a request to "/files/docs/readme/" yields
+// "/docs/readme/" for c.Param("path").
 func (c *Context) Param(key string) string {
 	return c.Params.ByName(key)
 }
 
-// AddParam adds param to context and
-// replaces path param key with given value for e2e testing purposes
-// Example Route: "/user/:id"
-// AddParam("id", 1)
-// Result: "/user/1"
+// AddParam appends a path parameter to the context for use in tests.
+//
+//	c.AddParam("id", "1")
+//	id := c.Param("id") // id == "1"
 func (c *Context) AddParam(key, value string) {
 	c.Params = append(c.Params, Param{Key: key, Value: value})
 }
