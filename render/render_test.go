@@ -422,6 +422,63 @@ func TestRenderBSON(t *testing.T) {
 	assert.Equal(t, "application/bson", w.Header().Get("Content-Type"))
 }
 
+type customValueBSONMarshaler struct{ Code int }
+
+var _ bson.Marshaler = customValueBSONMarshaler{}
+
+func (c customValueBSONMarshaler) MarshalBSON() ([]byte, error) {
+	return bson.Marshal(bson.D{{Key: "code", Value: c.Code * 10}})
+}
+
+type customPtrBSONMarshaler struct{ Code int }
+
+var _ bson.Marshaler = (*customPtrBSONMarshaler)(nil)
+
+func (c *customPtrBSONMarshaler) MarshalBSON() ([]byte, error) {
+	return bson.Marshal(bson.D{{Key: "ptr_code", Value: c.Code * 10}})
+}
+
+type errBSONMarshaler struct{ err error }
+
+var _ bson.Marshaler = errBSONMarshaler{}
+
+func (e errBSONMarshaler) MarshalBSON() ([]byte, error) {
+	return nil, e.err
+}
+
+func TestRenderBSONCustomMarshaler(t *testing.T) {
+	t.Run("value receiver bson.Marshaler", func(t *testing.T) {
+		expected, err := bson.Marshal(bson.D{{Key: "code", Value: 70}})
+		require.NoError(t, err)
+
+		w := httptest.NewRecorder()
+		err = (BSON{Data: customValueBSONMarshaler{Code: 7}}).Render(w)
+		require.NoError(t, err)
+		assert.Equal(t, expected, w.Body.Bytes())
+		assert.Equal(t, "application/bson", w.Header().Get("Content-Type"))
+	})
+
+	t.Run("pointer receiver bson.Marshaler", func(t *testing.T) {
+		expected, err := bson.Marshal(bson.D{{Key: "ptr_code", Value: 70}})
+		require.NoError(t, err)
+
+		w := httptest.NewRecorder()
+		err = (BSON{Data: &customPtrBSONMarshaler{Code: 7}}).Render(w)
+		require.NoError(t, err)
+		assert.Equal(t, expected, w.Body.Bytes())
+		assert.Equal(t, "application/bson", w.Header().Get("Content-Type"))
+	})
+
+	t.Run("bson.Marshaler returning error", func(t *testing.T) {
+		marshalErr := errors.New("custom marshal failure")
+		w := httptest.NewRecorder()
+		err := (BSON{Data: errBSONMarshaler{err: marshalErr}}).Render(w)
+		require.ErrorIs(t, err, marshalErr)
+		assert.Empty(t, w.Body.Bytes())
+		assert.Equal(t, "application/bson", w.Header().Get("Content-Type"))
+	})
+}
+
 func TestRenderBSONError(t *testing.T) {
 	w := httptest.NewRecorder()
 	data := make(chan int)
