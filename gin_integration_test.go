@@ -279,9 +279,7 @@ func TestUnixSocketReadHeaderTimeout(t *testing.T) {
 	router := New()
 	router.ReadHeaderTimeout = 50 * time.Millisecond
 
-	unixTestSocket := filepath.Join(os.TempDir(), "unix_header_timeout_test")
-
-	defer os.Remove(unixTestSocket)
+	unixTestSocket := filepath.Join(t.TempDir(), "s")
 
 	go func() {
 		assert.NoError(t, router.RunUnix(unixTestSocket))
