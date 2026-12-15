@@ -57,7 +57,7 @@ func TestError(t *testing.T) {
 		"data":   "some data",
 	}, err.JSON())
 
-	err.SetMeta(map[int]string{ //nolint: errcheck
+	err.SetMeta(map[int]string{
 		1: "one",
 		2: "two",
 	})
