@@ -73,7 +73,12 @@ func TestCustomJsonCodec(t *testing.T) {
 
 	// test decode json
 	obj := customReq{}
-	err := jsonBinding{}.BindBody([]byte(`{"time_empty":null,"time_struct": "2001-12-05 10:01:02.345","time_nil":null,"time_pointer":"2002-12-05 10:01:02.345"}`), &obj)
+	err := jsonBinding{}.BindBody(
+		[]byte(
+			`{"time_empty":null,"time_struct": "2001-12-05 10:01:02.345","time_nil":null,"time_pointer":"2002-12-05 10:01:02.345"}`,
+		),
+		&obj,
+	)
 	require.NoError(t, err)
 	assert.Equal(t, zeroTime, obj.TimeEmpty)
 	assert.Equal(t, time.Date(2001, 12, 5, 10, 1, 2, 345000000, time.Local), obj.TimeStruct)
@@ -83,7 +88,11 @@ func TestCustomJsonCodec(t *testing.T) {
 	w := httptest.NewRecorder()
 	err2 := (render.PureJSON{Data: obj}).Render(w)
 	require.NoError(t, err2)
-	assert.JSONEq(t, "{\"time_empty\":null,\"time_struct\":\"2001-12-05 10:01:02.345\",\"time_nil\":null,\"time_pointer\":\"2002-12-05 10:01:02.345\"}\n", w.Body.String())
+	assert.JSONEq(
+		t,
+		"{\"time_empty\":null,\"time_struct\":\"2001-12-05 10:01:02.345\",\"time_nil\":null,\"time_pointer\":\"2002-12-05 10:01:02.345\"}\n",
+		w.Body.String(),
+	)
 	assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
 }
 
@@ -156,12 +165,12 @@ func (te *TimeEx) CreateEncoder(typ reflect2.Type) jsoniter.ValEncoder {
 type timeCodec struct{}
 
 func (tc timeCodec) IsEmpty(ptr unsafe.Pointer) bool {
-	t := *((*time.Time)(ptr))
+	t := *(*time.Time)(ptr)
 	return t.Equal(zeroTime)
 }
 
 func (tc timeCodec) Encode(ptr unsafe.Pointer, stream *jsoniter.Stream) {
-	t := *((*time.Time)(ptr))
+	t := *(*time.Time)(ptr)
 	if t.Equal(zeroTime) {
 		stream.WriteNil()
 		return
@@ -172,14 +181,14 @@ func (tc timeCodec) Encode(ptr unsafe.Pointer, stream *jsoniter.Stream) {
 func (tc timeCodec) Decode(ptr unsafe.Pointer, iter *jsoniter.Iterator) {
 	ts := iter.ReadString()
 	if len(ts) == 0 {
-		*((*time.Time)(ptr)) = zeroTime
+		*(*time.Time)(ptr) = zeroTime
 		return
 	}
 	t, err := time.ParseInLocation("2006-01-02 15:04:05.000", ts, time.Local)
 	if err != nil {
 		panic(err)
 	}
-	*((*time.Time)(ptr)) = t
+	*(*time.Time)(ptr) = t
 }
 
 // endregion
@@ -212,13 +221,13 @@ func (tpe *TimePointerEx) CreateEncoder(typ reflect2.Type) jsoniter.ValEncoder {
 type timePointerCodec struct{}
 
 func (tpc timePointerCodec) IsEmpty(ptr unsafe.Pointer) bool {
-	t := *((**time.Time)(ptr))
-	return t == nil || (*t).Equal(zeroTime)
+	t := *(**time.Time)(ptr)
+	return t == nil || t.Equal(zeroTime)
 }
 
 func (tpc timePointerCodec) Encode(ptr unsafe.Pointer, stream *jsoniter.Stream) {
-	t := *((**time.Time)(ptr))
-	if t == nil || (*t).Equal(zeroTime) {
+	t := *(**time.Time)(ptr)
+	if t == nil || t.Equal(zeroTime) {
 		stream.WriteNil()
 		return
 	}
@@ -228,14 +237,14 @@ func (tpc timePointerCodec) Encode(ptr unsafe.Pointer, stream *jsoniter.Stream) 
 func (tpc timePointerCodec) Decode(ptr unsafe.Pointer, iter *jsoniter.Iterator) {
 	ts := iter.ReadString()
 	if len(ts) == 0 {
-		*((**time.Time)(ptr)) = nil
+		*(**time.Time)(ptr) = nil
 		return
 	}
 	t, err := time.ParseInLocation("2006-01-02 15:04:05.000", ts, time.Local)
 	if err != nil {
 		panic(err)
 	}
-	*((**time.Time)(ptr)) = &t
+	*(**time.Time)(ptr) = &t
 }
 
 // endregion
