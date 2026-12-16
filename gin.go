@@ -634,7 +634,7 @@ func (engine *Engine) Run(addr ...string) (err error) {
 				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
 		)
 	}
-	engine.updateRouteTrees()
+	engine.routeTreesUpdated.Do(engine.updateRouteTrees)
 	address := resolveAddress(addr)
 	debugPrint("Listening and serving HTTP on %s\n", address)
 	server := &http.Server{ // #nosec G112
