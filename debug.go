@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 )
 
-const ginSupportMinGoVer = 24
+const ginSupportMinGoVer = 25
 
 var runtimeVersion = runtime.Version()
 
@@ -34,7 +34,13 @@ func debugPrintRoute(httpMethod, absolutePath string, handlers HandlersChain) {
 		nuHandlers := len(handlers)
 		handlerName := nameOfFunction(handlers.Last())
 		if DebugPrintRouteFunc == nil {
-			debugPrint("%-6s %-25s --> %s (%d handlers)\n", httpMethod, absolutePath, handlerName, nuHandlers)
+			debugPrint(
+				"%-6s %-25s --> %s (%d handlers)\n",
+				httpMethod,
+				absolutePath,
+				handlerName,
+				nuHandlers,
+			)
 		} else {
 			DebugPrintRouteFunc(httpMethod, absolutePath, handlerName, nuHandlers)
 		}
@@ -80,13 +86,15 @@ func getMinVer(v string) (uint64, error) {
 
 func debugPrintWARNINGDefault() {
 	if v, e := getMinVer(runtimeVersion); e == nil && v < ginSupportMinGoVer {
-		debugPrint(`[WARNING] Now Gin requires Go 1.24+.
+		debugPrint(`[WARNING] Now Gin requires Go 1.25+.
 
 `)
 	}
-	debugPrint(`[WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.
+	debugPrint(
+		`[WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.
 
-`)
+`,
+	)
 }
 
 func debugPrintWARNINGNew() {
