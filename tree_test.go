@@ -1468,19 +1468,20 @@ func TestTreeFindCaseInsensitivePathWildcardParamAndStaticChild(t *testing.T) {
 	}
 }
 
-func TestTreeWildcardParamImproperBoundaryCoverage(t *testing.T) {
+func TestTreeWildcardParamMultiByte(t *testing.T) {
 	tree := &node{}
 
 	// Register a path with a wild named parameter segment
 	tree.addRoute("/submit/:info", HandlersChain{func(c *Context) {}})
 
-	// Pass a path containing a multi-byte sequence where a standard byte segment lookup
-	// drifts directly into the middle of a continuation block.
-	// This exercises our inner boundary alignment decrement loop.
+	// A parameter made of multi-byte UTF-8 runes must be captured whole.
 	path := "/submit/जय"
-	value := tree.getValue(path, &Params{}, nil, false)
+	value := tree.getValue(path, &Params{}, &[]skippedNode{}, false)
 
 	if value.handlers == nil {
-		t.Errorf("Routing fallback failed on multi-byte parameter verification evaluation.")
+		t.Fatalf("no handler found for %q", path)
+	}
+	if got := value.params.ByName("info"); got != "जय" {
+		t.Errorf("param info = %q, want %q", got, "जय")
 	}
 }

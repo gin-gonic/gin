@@ -4207,10 +4207,8 @@ func TestWildcardParamUnicodeConcurrency(t *testing.T) {
 		"/user/こんにちは",
 	}
 
-	for i := 0; i < 20; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 20 {
+		wg.Go(func() {
 			for _, p := range paths {
 				req, err := http.NewRequest(http.MethodGet, p, nil)
 				if err != nil {
@@ -4228,7 +4226,7 @@ func TestWildcardParamUnicodeConcurrency(t *testing.T) {
 					mu.Unlock()
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
