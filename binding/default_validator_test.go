@@ -16,9 +16,17 @@ func TestSliceValidationError(t *testing.T) {
 		err  SliceValidationError
 		want string
 	}{
-		{"has nil elements", SliceValidationError{errors.New("test error"), nil}, "[0]: test error"},
+		{
+			"has nil elements",
+			SliceValidationError{errors.New("test error"), nil},
+			"[0]: test error",
+		},
 		{"has zero elements", SliceValidationError{}, ""},
-		{"has one element", SliceValidationError{errors.New("test one error")}, "[0]: test one error"},
+		{
+			"has one element",
+			SliceValidationError{errors.New("test one error")},
+			"[0]: test one error",
+		},
 		{
 			"has two elements",
 			SliceValidationError{
@@ -62,24 +70,104 @@ func TestDefaultValidator(t *testing.T) {
 	}{
 		{"validate nil obj", &defaultValidator{}, nil, false},
 		{"validate int obj", &defaultValidator{}, 3, false},
-		{"validate struct failed-1", &defaultValidator{}, exampleStruct{A: "123456789", B: 1}, true},
+		{
+			"validate struct failed-1",
+			&defaultValidator{},
+			exampleStruct{A: "123456789", B: 1},
+			true,
+		},
 		{"validate struct failed-2", &defaultValidator{}, exampleStruct{A: "12345678", B: 0}, true},
 		{"validate struct passed", &defaultValidator{}, exampleStruct{A: "12345678", B: 1}, false},
-		{"validate *struct failed-1", &defaultValidator{}, &exampleStruct{A: "123456789", B: 1}, true},
-		{"validate *struct failed-2", &defaultValidator{}, &exampleStruct{A: "12345678", B: 0}, true},
-		{"validate *struct passed", &defaultValidator{}, &exampleStruct{A: "12345678", B: 1}, false},
-		{"validate []struct failed-1", &defaultValidator{}, []exampleStruct{{A: "123456789", B: 1}}, true},
-		{"validate []struct failed-2", &defaultValidator{}, []exampleStruct{{A: "12345678", B: 0}}, true},
-		{"validate []struct passed", &defaultValidator{}, []exampleStruct{{A: "12345678", B: 1}}, false},
-		{"validate []*struct failed-1", &defaultValidator{}, []*exampleStruct{{A: "123456789", B: 1}}, true},
-		{"validate []*struct failed-2", &defaultValidator{}, []*exampleStruct{{A: "12345678", B: 0}}, true},
-		{"validate []*struct passed", &defaultValidator{}, []*exampleStruct{{A: "12345678", B: 1}}, false},
-		{"validate *[]struct failed-1", &defaultValidator{}, &[]exampleStruct{{A: "123456789", B: 1}}, true},
-		{"validate *[]struct failed-2", &defaultValidator{}, &[]exampleStruct{{A: "12345678", B: 0}}, true},
-		{"validate *[]struct passed", &defaultValidator{}, &[]exampleStruct{{A: "12345678", B: 1}}, false},
-		{"validate *[]*struct failed-1", &defaultValidator{}, &[]*exampleStruct{{A: "123456789", B: 1}}, true},
-		{"validate *[]*struct failed-2", &defaultValidator{}, &[]*exampleStruct{{A: "12345678", B: 0}}, true},
-		{"validate *[]*struct passed", &defaultValidator{}, &[]*exampleStruct{{A: "12345678", B: 1}}, false},
+		{
+			"validate *struct failed-1",
+			&defaultValidator{},
+			&exampleStruct{A: "123456789", B: 1},
+			true,
+		},
+		{
+			"validate *struct failed-2",
+			&defaultValidator{},
+			&exampleStruct{A: "12345678", B: 0},
+			true,
+		},
+		{
+			"validate *struct passed",
+			&defaultValidator{},
+			&exampleStruct{A: "12345678", B: 1},
+			false,
+		},
+		{
+			"validate []struct failed-1",
+			&defaultValidator{},
+			[]exampleStruct{{A: "123456789", B: 1}},
+			true,
+		},
+		{
+			"validate []struct failed-2",
+			&defaultValidator{},
+			[]exampleStruct{{A: "12345678", B: 0}},
+			true,
+		},
+		{
+			"validate []struct passed",
+			&defaultValidator{},
+			[]exampleStruct{{A: "12345678", B: 1}},
+			false,
+		},
+		{
+			"validate []*struct failed-1",
+			&defaultValidator{},
+			[]*exampleStruct{{A: "123456789", B: 1}},
+			true,
+		},
+		{
+			"validate []*struct failed-2",
+			&defaultValidator{},
+			[]*exampleStruct{{A: "12345678", B: 0}},
+			true,
+		},
+		{
+			"validate []*struct passed",
+			&defaultValidator{},
+			[]*exampleStruct{{A: "12345678", B: 1}},
+			false,
+		},
+		{
+			"validate *[]struct failed-1",
+			&defaultValidator{},
+			&[]exampleStruct{{A: "123456789", B: 1}},
+			true,
+		},
+		{
+			"validate *[]struct failed-2",
+			&defaultValidator{},
+			&[]exampleStruct{{A: "12345678", B: 0}},
+			true,
+		},
+		{
+			"validate *[]struct passed",
+			&defaultValidator{},
+			&[]exampleStruct{{A: "12345678", B: 1}},
+			false,
+		},
+		{
+			"validate *[]*struct failed-1",
+			&defaultValidator{},
+			&[]*exampleStruct{{A: "123456789", B: 1}},
+			true,
+		},
+		{
+			"validate *[]*struct failed-2",
+			&defaultValidator{},
+			&[]*exampleStruct{{A: "12345678", B: 0}},
+			true,
+		},
+		{
+			"validate *[]*struct passed",
+			&defaultValidator{},
+			&[]*exampleStruct{{A: "12345678", B: 1}},
+			false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
