@@ -1241,6 +1241,24 @@ func TestUpdateRouteTreesCalledOnce(t *testing.T) {
 	}
 }
 
+func TestRunUsesRouteTreesOnce(t *testing.T) {
+	SetMode(TestMode)
+	router := New()
+	router.GET(`/test\:action`, func(c *Context) {
+		c.String(http.StatusOK, "ok")
+	})
+
+	// Simulate Run() initializing route trees via routeTreesUpdated.Do
+	router.routeTreesUpdated.Do(router.updateRouteTrees)
+
+	// Subsequent ServeHTTP should not panic or re-run updateRouteTrees
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodGet, "/test:action", nil)
+	router.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "ok", w.Body.String())
+}
+
 func TestRouterQueryMethod(t *testing.T) {
 	router := New()
 	router.QUERY("/test", func(c *Context) {
