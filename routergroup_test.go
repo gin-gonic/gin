@@ -202,9 +202,15 @@ func testRoutesInterface(t *testing.T, r IRoutes) {
 
 func TestRouterGroupCombineHandlersTooManyHandlers(t *testing.T) {
 	group := &RouterGroup{
-		Handlers: make(HandlersChain, MaxHandlers), // Assume group already has MaxHandlers middleware
+		Handlers: make(
+			HandlersChain,
+			MaxHandlers,
+		), // Assume group already has MaxHandlers middleware
 	}
-	tooManyHandlers := make(HandlersChain, MaxHandlers) // Add MaxHandlers more, total 2 * MaxHandlers
+	tooManyHandlers := make(
+		HandlersChain,
+		MaxHandlers,
+	) // Add MaxHandlers more, total 2 * MaxHandlers
 
 	// This should trigger panic
 	assert.Panics(t, func() {

@@ -282,7 +282,7 @@ func (c *Context) Error(err error) *Error {
 
 // Set is used to store a new key/value pair exclusively for this context.
 // It also lazy initializes c.Keys if it was not used previously.
-func (c *Context) Set(key any, value any) {
+func (c *Context) Set(key, value any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.Keys == nil {
@@ -298,7 +298,7 @@ func (c *Context) Get(key any) (value any, exists bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	value, exists = c.Keys[key]
-	return
+	return value, exists
 }
 
 // MustGet returns the value for the given key if it exists, otherwise it panics.
@@ -313,7 +313,7 @@ func getTyped[T any](c *Context, key any) (res T) {
 	if val, ok := c.Get(key); ok && val != nil {
 		res, _ = val.(T)
 	}
-	return
+	return res
 }
 
 // GetString returns the value associated with the key as a string.
@@ -533,7 +533,7 @@ func (c *Context) AddParam(key, value string) {
 //		   c.Query("wtf") == ""
 func (c *Context) Query(key string) (value string) {
 	value, _ = c.GetQuery(key)
-	return
+	return value
 }
 
 // DefaultQuery returns the keyed url query value if it exists,
@@ -571,7 +571,7 @@ func (c *Context) GetQuery(key string) (string, bool) {
 // The length of the slice depends on the number of params with the given key.
 func (c *Context) QueryArray(key string) (values []string) {
 	values, _ = c.GetQueryArray(key)
-	return
+	return values
 }
 
 func (c *Context) initQueryCache() {
@@ -589,13 +589,13 @@ func (c *Context) initQueryCache() {
 func (c *Context) GetQueryArray(key string) (values []string, ok bool) {
 	c.initQueryCache()
 	values, ok = c.queryCache[key]
-	return
+	return values, ok
 }
 
 // QueryMap returns a map for a given query key.
 func (c *Context) QueryMap(key string) (dicts map[string]string) {
 	dicts, _ = c.GetQueryMap(key)
-	return
+	return dicts
 }
 
 // GetQueryMap returns a map for a given query key, plus a boolean value
@@ -609,7 +609,7 @@ func (c *Context) GetQueryMap(key string) (map[string]string, bool) {
 // when it exists, otherwise it returns an empty string `("")`.
 func (c *Context) PostForm(key string) (value string) {
 	value, _ = c.GetPostForm(key)
-	return
+	return value
 }
 
 // DefaultPostForm returns the specified key from a POST urlencoded form or multipart form
@@ -641,7 +641,7 @@ func (c *Context) GetPostForm(key string) (string, bool) {
 // The length of the slice depends on the number of params with the given key.
 func (c *Context) PostFormArray(key string) (values []string) {
 	values, _ = c.GetPostFormArray(key)
-	return
+	return values
 }
 
 func (c *Context) initFormCache() {
@@ -662,13 +662,13 @@ func (c *Context) initFormCache() {
 func (c *Context) GetPostFormArray(key string) (values []string, ok bool) {
 	c.initFormCache()
 	values, ok = c.formCache[key]
-	return
+	return values, ok
 }
 
 // PostFormMap returns a map for a given form key.
 func (c *Context) PostFormMap(key string) (dicts map[string]string) {
 	dicts, _ = c.GetPostFormMap(key)
-	return
+	return dicts
 }
 
 // GetPostFormMap returns a map for a given form key, plus a boolean value
@@ -730,7 +730,11 @@ func (c *Context) MultipartForm() (*multipart.Form, error) {
 // permission is enforced only on the destination directory and only when it is
 // newly created by this call; pre-existing directories (e.g. /tmp) are not
 // modified.
-func (c *Context) SaveUploadedFile(file *multipart.FileHeader, dst string, perm ...fs.FileMode) error {
+func (c *Context) SaveUploadedFile(
+	file *multipart.FileHeader,
+	dst string,
+	perm ...fs.FileMode,
+) error {
 	src, err := file.Open()
 	if err != nil {
 		return err
@@ -820,7 +824,7 @@ func (c *Context) BindHeader(obj any) error {
 // It will abort the request with HTTP 400 if any error occurs.
 func (c *Context) BindUri(obj any) error {
 	if err := c.ShouldBindUri(obj); err != nil {
-		c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind) //nolint: errcheck
+		_ = c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind)
 		return err
 	}
 	return nil
@@ -839,9 +843,11 @@ func (c *Context) MustBindWith(obj any, b binding.Binding) error {
 		// https://github.com/bytedance/sonic/issues/800
 		switch {
 		case errors.As(err, &maxBytesErr):
-			c.AbortWithError(http.StatusRequestEntityTooLarge, err).SetType(ErrorTypeBind) //nolint: errcheck
+			_ = c.AbortWithError(http.StatusRequestEntityTooLarge, err).
+				SetType(ErrorTypeBind)
+
 		default:
-			c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind) //nolint: errcheck
+			_ = c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind)
 		}
 		return err
 	}
@@ -1005,7 +1011,9 @@ func (c *Context) ClientIP() string {
 
 	// Legacy "AppEngine" flag
 	if c.engine.AppEngine {
-		log.Println(`The AppEngine flag is going to be deprecated. Please check issues #2723 and #2739 and use 'TrustedPlatform: gin.PlatformGoogleAppEngine' instead.`)
+		log.Println(
+			`The AppEngine flag is going to be deprecated. Please check issues #2723 and #2739 and use 'TrustedPlatform: gin.PlatformGoogleAppEngine' instead.`,
+		)
 		if addr := c.requestHeader("X-Appengine-Remote-Addr"); addr != "" {
 			return addr
 		}
@@ -1155,7 +1163,12 @@ func (c *Context) SetSameSite(samesite http.SameSite) {
 // SetCookie adds a Set-Cookie header to the ResponseWriter's headers.
 // The provided cookie must have a valid Name. Invalid cookies may be
 // silently dropped.
-func (c *Context) SetCookie(name, value string, maxAge int, path, domain string, secure, httpOnly bool) {
+func (c *Context) SetCookie(
+	name, value string,
+	maxAge int,
+	path, domain string,
+	secure, httpOnly bool,
+) {
 	if path == "" {
 		path = "/"
 	}
@@ -1331,7 +1344,13 @@ func (c *Context) Data(code int, contentType string, data []byte) {
 }
 
 // DataFromReader writes the specified reader into the body stream and updates the HTTP code.
-func (c *Context) DataFromReader(code int, contentLength int64, contentType string, reader io.Reader, extraHeaders map[string]string) {
+func (c *Context) DataFromReader(
+	code int,
+	contentLength int64,
+	contentType string,
+	reader io.Reader,
+	extraHeaders map[string]string,
+) {
 	c.Render(code, render.Reader{
 		Headers:       extraHeaders,
 		ContentType:   contentType,
@@ -1366,9 +1385,11 @@ func escapeQuotes(s string) string {
 // On the client side, the file will typically be downloaded with the given filename
 func (c *Context) FileAttachment(filepath, filename string) {
 	if isASCII(filename) {
-		c.Writer.Header().Set("Content-Disposition", `attachment; filename="`+escapeQuotes(filename)+`"`)
+		c.Writer.Header().
+			Set("Content-Disposition", `attachment; filename="`+escapeQuotes(filename)+`"`)
 	} else {
-		c.Writer.Header().Set("Content-Disposition", `attachment; filename*=UTF-8''`+url.QueryEscape(filename))
+		c.Writer.Header().
+			Set("Content-Disposition", `attachment; filename*=UTF-8''`+url.QueryEscape(filename))
 	}
 	http.ServeFile(c.Writer, c.Request, filepath)
 }
@@ -1450,7 +1471,10 @@ func (c *Context) Negotiate(code int, config Negotiate) {
 		c.BSON(code, data)
 
 	default:
-		c.AbortWithError(http.StatusNotAcceptable, errors.New("the accepted formats are not offered by the server")) //nolint: errcheck
+		_ = c.AbortWithError(
+			http.StatusNotAcceptable,
+			errors.New("the accepted formats are not offered by the server"),
+		)
 	}
 }
 
@@ -1504,7 +1528,7 @@ func (c *Context) hasRequestContext() bool {
 // Deadline returns that there is no deadline (ok==false) when c.Request has no Context.
 func (c *Context) Deadline() (deadline time.Time, ok bool) {
 	if !c.hasRequestContext() {
-		return
+		return deadline, ok
 	}
 	return c.Request.Context().Deadline()
 }
