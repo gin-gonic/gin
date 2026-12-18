@@ -23,7 +23,11 @@ type header struct {
 }
 
 // PerformRequest for testing gin router.
-func PerformRequest(r http.Handler, method, path string, headers ...header) *httptest.ResponseRecorder {
+func PerformRequest(
+	r http.Handler,
+	method, path string,
+	headers ...header,
+) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, nil)
 	for _, h := range headers {
 		req.Header.Add(h.Key, h.Value)
@@ -236,58 +240,128 @@ func TestRouteRedirectTrailingSlash(t *testing.T) {
 	w = PerformRequest(router, http.MethodPut, "/path4/")
 	assert.Equal(t, http.StatusOK, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path2", header{Key: "X-Forwarded-Prefix", Value: "/api"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path2",
+		header{Key: "X-Forwarded-Prefix", Value: "/api"},
+	)
 	assert.Equal(t, "/api/path2/", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path2/", header{Key: "X-Forwarded-Prefix", Value: "/api/"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path2/",
+		header{Key: "X-Forwarded-Prefix", Value: "/api/"},
+	)
 	assert.Equal(t, http.StatusOK, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path/", header{Key: "X-Forwarded-Prefix", Value: "../../api#?"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path/",
+		header{Key: "X-Forwarded-Prefix", Value: "../../api#?"},
+	)
 	assert.Equal(t, "/api/path", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path/", header{Key: "X-Forwarded-Prefix", Value: "../../api"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path/",
+		header{Key: "X-Forwarded-Prefix", Value: "../../api"},
+	)
 	assert.Equal(t, "/api/path", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path2", header{Key: "X-Forwarded-Prefix", Value: "../../api"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path2",
+		header{Key: "X-Forwarded-Prefix", Value: "../../api"},
+	)
 	assert.Equal(t, "/api/path2/", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path2", header{Key: "X-Forwarded-Prefix", Value: "/../../api"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path2",
+		header{Key: "X-Forwarded-Prefix", Value: "/../../api"},
+	)
 	assert.Equal(t, "/api/path2/", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path/", header{Key: "X-Forwarded-Prefix", Value: "api/../../"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path/",
+		header{Key: "X-Forwarded-Prefix", Value: "api/../../"},
+	)
 	assert.Equal(t, "//path", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path/", header{Key: "X-Forwarded-Prefix", Value: "api/../../../"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path/",
+		header{Key: "X-Forwarded-Prefix", Value: "api/../../../"},
+	)
 	assert.Equal(t, "/path", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path2", header{Key: "X-Forwarded-Prefix", Value: "../../gin-gonic.com"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path2",
+		header{Key: "X-Forwarded-Prefix", Value: "../../gin-gonic.com"},
+	)
 	assert.Equal(t, "/gin-goniccom/path2/", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path2", header{Key: "X-Forwarded-Prefix", Value: "/../../gin-gonic.com"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path2",
+		header{Key: "X-Forwarded-Prefix", Value: "/../../gin-gonic.com"},
+	)
 	assert.Equal(t, "/gin-goniccom/path2/", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path/", header{Key: "X-Forwarded-Prefix", Value: "https://gin-gonic.com/#"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path/",
+		header{Key: "X-Forwarded-Prefix", Value: "https://gin-gonic.com/#"},
+	)
 	assert.Equal(t, "https/gin-goniccom/https/gin-goniccom/path", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path/", header{Key: "X-Forwarded-Prefix", Value: "#api"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path/",
+		header{Key: "X-Forwarded-Prefix", Value: "#api"},
+	)
 	assert.Equal(t, "api/api/path", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path/", header{Key: "X-Forwarded-Prefix", Value: "/nor-mal/#?a=1"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path/",
+		header{Key: "X-Forwarded-Prefix", Value: "/nor-mal/#?a=1"},
+	)
 	assert.Equal(t, "/nor-mal/a1/path", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
-	w = PerformRequest(router, http.MethodGet, "/path/", header{Key: "X-Forwarded-Prefix", Value: "/nor-mal/%2e%2e/"})
+	w = PerformRequest(
+		router,
+		http.MethodGet,
+		"/path/",
+		header{Key: "X-Forwarded-Prefix", Value: "/nor-mal/%2e%2e/"},
+	)
 	assert.Equal(t, "/nor-mal/2e2e/path", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 

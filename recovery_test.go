@@ -372,7 +372,7 @@ func TestSecureRequestDump(t *testing.T) {
 func TestReadNthLine(t *testing.T) {
 	// Create a temporary test file
 	testContent := "line 0 \n line 1  \nline 2 \nline 3  \nline 4"
-	tempFile, err := os.CreateTemp("", "testfile*.txt")
+	tempFile, err := os.CreateTemp(t.TempDir(), "testfile*.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,12 +394,48 @@ func TestReadNthLine(t *testing.T) {
 		want     string
 		wantErr  bool
 	}{
-		{name: "Read first line", lineNum: 0, fileName: tempFile.Name(), want: "line 0", wantErr: false},
-		{name: "Read middle line", lineNum: 2, fileName: tempFile.Name(), want: "line 2", wantErr: false},
-		{name: "Read last line", lineNum: 4, fileName: tempFile.Name(), want: "line 4", wantErr: false},
-		{name: "Line number exceeds file length", lineNum: 10, fileName: tempFile.Name(), want: "", wantErr: false},
-		{name: "Negative line number", lineNum: -1, fileName: tempFile.Name(), want: "", wantErr: false},
-		{name: "Non-existent file", lineNum: 1, fileName: "/non/existent/file.txt", want: "", wantErr: true},
+		{
+			name:     "Read first line",
+			lineNum:  0,
+			fileName: tempFile.Name(),
+			want:     "line 0",
+			wantErr:  false,
+		},
+		{
+			name:     "Read middle line",
+			lineNum:  2,
+			fileName: tempFile.Name(),
+			want:     "line 2",
+			wantErr:  false,
+		},
+		{
+			name:     "Read last line",
+			lineNum:  4,
+			fileName: tempFile.Name(),
+			want:     "line 4",
+			wantErr:  false,
+		},
+		{
+			name:     "Line number exceeds file length",
+			lineNum:  10,
+			fileName: tempFile.Name(),
+			want:     "",
+			wantErr:  false,
+		},
+		{
+			name:     "Negative line number",
+			lineNum:  -1,
+			fileName: tempFile.Name(),
+			want:     "",
+			wantErr:  false,
+		},
+		{
+			name:     "Non-existent file",
+			lineNum:  1,
+			fileName: "/non/existent/file.txt",
+			want:     "",
+			wantErr:  true,
+		},
 	}
 
 	for _, tt := range tests {

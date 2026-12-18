@@ -71,19 +71,28 @@ func CustomRecoveryWithWriter(out io.Writer, handle RecoveryFunc) HandlerFunc {
 						errors.Is(err, syscall.ECONNRESET)
 				}
 				if logger != nil {
-					if isBrokenPipe || isAbortHandler {
+					switch {
+					case isBrokenPipe || isAbortHandler:
 						logger.Printf("%s\n%s%s", rec, secureRequestDump(c.Request), reset)
-					} else if IsDebugging() {
-						logger.Printf("[Recovery] %s panic recovered:\n%s\n%s\n%s%s",
-							timeFormat(time.Now()), secureRequestDump(c.Request), rec, stack(stackSkip), reset)
-					} else {
+					case IsDebugging():
+						logger.Printf(
+							"[Recovery] %s panic recovered:\n%s\n%s\n%s%s",
+							timeFormat(
+								time.Now(),
+							),
+							secureRequestDump(c.Request),
+							rec,
+							stack(stackSkip),
+							reset,
+						)
+					default:
 						logger.Printf("[Recovery] %s panic recovered:\n%s\n%s%s",
 							timeFormat(time.Now()), rec, stack(stackSkip), reset)
 					}
 				}
 				if isBrokenPipe || isAbortHandler {
 					// If the connection is dead, we can't write a status to it.
-					c.Error(err) //nolint: errcheck
+					_ = c.Error(err)
 					c.Abort()
 				} else {
 					handle(c, rec)
@@ -118,7 +127,7 @@ func defaultHandleRecovery(c *Context, err any) {
 	if !ok {
 		e = fmt.Errorf("%v", err)
 	}
-	c.Error(e) //nolint: errcheck
+	_ = c.Error(e)
 	c.AbortWithStatus(http.StatusInternalServerError)
 }
 
@@ -167,7 +176,7 @@ func readNthLine(file string, n int) (string, error) {
 	defer f.Close()
 
 	scanner := bufio.NewScanner(f)
-	for i := 0; i < n; i++ {
+	for range n {
 		if !scanner.Scan() {
 			return "", nil
 		}

@@ -36,7 +36,7 @@ func TestError(t *testing.T) {
 	jsonBytes, _ := json.API.Marshal(err)
 	assert.JSONEq(t, "{\"error\":\"test error\",\"meta\":\"some data\"}", string(jsonBytes))
 
-	err.SetMeta(H{ //nolint: errcheck
+	err.SetMeta(H{
 		"status": "200",
 		"data":   "some data",
 	})
@@ -46,7 +46,7 @@ func TestError(t *testing.T) {
 		"data":   "some data",
 	}, err.JSON())
 
-	err.SetMeta(H{ //nolint: errcheck
+	err.SetMeta(H{
 		"error":  "custom error",
 		"status": "200",
 		"data":   "some data",
@@ -61,7 +61,7 @@ func TestError(t *testing.T) {
 		status string
 		data   string
 	}
-	err.SetMeta(customError{status: "200", data: "other data"}) //nolint: errcheck
+	err.SetMeta(customError{status: "200", data: "other data"})
 	assert.Equal(t, customError{status: "200", data: "other data"}, err.JSON())
 }
 
@@ -77,7 +77,11 @@ func TestErrorSlice(t *testing.T) {
 	assert.Equal(t, []string{"first", "second", "third"}, errs.Errors())
 	assert.Equal(t, []string{"third"}, errs.ByType(ErrorTypePublic).Errors())
 	assert.Equal(t, []string{"first", "second"}, errs.ByType(ErrorTypePrivate).Errors())
-	assert.Equal(t, []string{"first", "second", "third"}, errs.ByType(ErrorTypePublic|ErrorTypePrivate).Errors())
+	assert.Equal(
+		t,
+		[]string{"first", "second", "third"},
+		errs.ByType(ErrorTypePublic|ErrorTypePrivate).Errors(),
+	)
 	assert.Empty(t, errs.ByType(ErrorTypeBind))
 	assert.Empty(t, errs.ByType(ErrorTypeBind).String())
 
@@ -93,7 +97,11 @@ Error #03: third
 		H{"error": "third", "status": "400"},
 	}, errs.JSON())
 	jsonBytes, _ := json.API.Marshal(errs)
-	assert.JSONEq(t, "[{\"error\":\"first\"},{\"error\":\"second\",\"meta\":\"some data\"},{\"error\":\"third\",\"status\":\"400\"}]", string(jsonBytes))
+	assert.JSONEq(
+		t,
+		"[{\"error\":\"first\"},{\"error\":\"second\",\"meta\":\"some data\"},{\"error\":\"third\",\"status\":\"400\"}]",
+		string(jsonBytes),
+	)
 	errs = errorMsgs{
 		{Err: errors.New("first"), Type: ErrorTypePrivate},
 	}
