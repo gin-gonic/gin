@@ -73,7 +73,9 @@ func TestParseAccept(t *testing.T) {
 
 func TestParseAcceptQuality(t *testing.T) {
 	// q=0 entries are dropped; remaining entries are stable-sorted by descending quality.
-	parts := parseAccept("text/html;q=0, application/xml;q=0.5, application/json;q=0.9, text/plain;q=0.0")
+	parts := parseAccept(
+		"text/html;q=0, application/xml;q=0.5, application/json;q=0.9, text/plain;q=0.0",
+	)
 	assert.Equal(t, []string{"application/json", "application/xml"}, parts)
 
 	// Equal qualities preserve header order (including implicit q=1.0 vs explicit q=1).
