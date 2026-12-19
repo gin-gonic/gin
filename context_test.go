@@ -2074,6 +2074,26 @@ func TestContextNegotiationFormat2(t *testing.T) {
 	assert.Empty(t, c.NegotiateFormat("image/tiff"))
 }
 
+func TestContextNegotiationFormatWithQuality(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.Header.Add("Accept", "text/html;q=0, application/json")
+	//nolint:testifylint // MIMEJSON is a MIME type, not a JSON payload
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEHTML, MIMEJSON))
+	assert.Empty(t, c.NegotiateFormat(MIMEHTML))
+
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.Header.Add("Accept", "text/html;q=0.5, application/json;q=0.9")
+	//nolint:testifylint // MIMEJSON is a MIME type, not a JSON payload
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEHTML, MIMEJSON))
+
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.Header.Add("Accept", "text/html;q=0.8, application/json;q=0.8")
+	assert.Equal(t, MIMEHTML, c.NegotiateFormat(MIMEHTML, MIMEJSON))
+}
+
 func TestContextIsAborted(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	assert.False(t, c.IsAborted())

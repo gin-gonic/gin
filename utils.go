@@ -5,6 +5,7 @@
 package gin
 
 import (
+	"cmp"
 	"encoding/xml"
 	"math"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"path"
 	"reflect"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -108,16 +111,47 @@ func chooseData(custom, wildcard any) any {
 	panic("negotiation config is invalid")
 }
 
+type acceptEntry struct {
+	mediaType string
+	quality   float64
+}
+
 func parseAccept(acceptHeader string) []string {
 	parts := strings.Split(acceptHeader, ",")
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if i := strings.IndexByte(part, ';'); i > 0 {
-			part = part[:i]
+	entries := make([]acceptEntry, 0, len(parts))
+	for _, rawPart := range parts {
+		mediaType, params, hasParams := strings.Cut(rawPart, ";")
+		mediaType = strings.TrimSpace(mediaType)
+		if mediaType == "" {
+			continue
 		}
-		if part = strings.TrimSpace(part); part != "" {
-			out = append(out, part)
+		q := 1.0
+		if hasParams {
+			for param := range strings.SplitSeq(params, ";") {
+				key, val, ok := strings.Cut(param, "=")
+				if !ok {
+					continue
+				}
+				if strings.EqualFold(strings.TrimSpace(key), "q") {
+					parsedQ, err := strconv.ParseFloat(strings.TrimSpace(val), 64)
+					if err == nil && parsedQ >= 0 && parsedQ <= 1 {
+						q = parsedQ
+					}
+					break
+				}
+			}
 		}
+		if q == 0 {
+			continue
+		}
+		entries = append(entries, acceptEntry{mediaType: mediaType, quality: q})
+	}
+	slices.SortStableFunc(entries, func(a, b acceptEntry) int {
+		return cmp.Compare(b.quality, a.quality)
+	})
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = e.mediaType
 	}
 	return out
 }
