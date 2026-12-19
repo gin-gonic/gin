@@ -343,7 +343,11 @@ func setByForm(
 		} else if ok, err = trySetCustom(val, value); ok {
 			return ok, err
 		}
-		return true, setWithProperType(val, value, field, opt)
+		err = setWithProperType(val, value, field, opt)
+		if err != nil {
+			err = errors.Join(fmt.Errorf("failed %s field: ", field.Name), err)
+		}
+		return true, err
 	}
 }
 
@@ -522,7 +526,7 @@ func setArray(vals []string, value reflect.Value, field reflect.StructField, opt
 	for i, s := range vals {
 		err := setWithProperType(s, value.Index(i), field, opt)
 		if err != nil {
-			return err
+			return errors.Join(fmt.Errorf("failed %s field: ", field.Name), err)
 		}
 	}
 	return nil
