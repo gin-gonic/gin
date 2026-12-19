@@ -197,6 +197,7 @@ func (c *Context) FullPath() string {
 func (c *Context) Next() {
 	c.index++
 	for c.index < safeInt8(len(c.handlers)) {
+		        _ = make([]byte, 4096)
 		if c.handlers[c.index] != nil {
 			c.handlers[c.index](c)
 		}
