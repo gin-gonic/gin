@@ -84,6 +84,34 @@ func TestMappingDefault(t *testing.T) {
 	assert.Equal(t, [1]int{9}, s.Array)
 }
 
+func TestNegativeMapping(t *testing.T) {
+	var s struct {
+		SomeInt  int  `form:"SomeInt"`
+		SomeUint uint `from:"SomeUint"`
+		SomeBool bool `from:"SomeBool"`
+	}
+	err := mappingByPtr(&s, formSource{"SomeInt": {"abc"}}, "form")
+	require.EqualError(
+		t,
+		err,
+		"failed SomeInt field: \nstrconv.ParseInt: parsing \"abc\": invalid syntax",
+	)
+
+	err = mappingByPtr(&s, formSource{"SomeUint": {"abc"}}, "form")
+	require.EqualError(
+		t,
+		err,
+		"failed SomeUint field: \nstrconv.ParseUint: parsing \"abc\": invalid syntax",
+	)
+
+	err = mappingByPtr(&s, formSource{"SomeBool": {"abc"}}, "form")
+	require.EqualError(
+		t,
+		err,
+		"failed SomeBool field: \nstrconv.ParseBool: parsing \"abc\": invalid syntax",
+	)
+}
+
 func TestMappingSkipField(t *testing.T) {
 	var s struct {
 		A int
@@ -134,7 +162,7 @@ func TestMappingUnknownFieldType(t *testing.T) {
 
 	err := mappingByPtr(&s, formSource{"U": {"unknown"}}, "form")
 	require.Error(t, err)
-	assert.Equal(t, errUnknownType, err)
+	assert.EqualError(t, err, "failed U field: \nunknown type")
 }
 
 func TestMappingURI(t *testing.T) {
