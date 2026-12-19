@@ -74,6 +74,11 @@ func (w *responseWriter) WriteHeader(code int) {
 			)
 			return
 		}
+		if code >= http.StatusContinue && code < http.StatusOK &&
+			code != http.StatusSwitchingProtocols {
+			w.ResponseWriter.WriteHeader(code)
+			return
+		}
 		w.status = code
 	}
 }
