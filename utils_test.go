@@ -161,6 +161,15 @@ func TestMarshalXMLforHSuccess(t *testing.T) {
 	assert.Contains(t, string(data), "<key2>123</key2>")
 }
 
+func TestMarshalXMLNestedH(t *testing.T) {
+	data, err := xml.Marshal(H{"user": H{"H": H{"name": "A & B"}}})
+	require.NoError(t, err)
+	assert.Equal(t, "<map><user><H><name>A &amp; B</name></H></user></map>", string(data))
+
+	_, err = xml.Marshal(H{"user": H{"": "invalid"}})
+	require.Error(t, err)
+}
+
 func TestIsASCII(t *testing.T) {
 	assert.True(t, isASCII("test"))
 	assert.False(t, isASCII("🧡💛💚💙💜"))
