@@ -902,7 +902,10 @@ walk: // Outer loop for walking the tree
 			}
 		}
 
-		// Fall back to wildcard child, which is always at the end of the array
+		// Fall back to wildcard child, which is always at the end of the array.
+		// It takes the next segment as it is, so the rune that was buffered
+		// while trying the static children must not reach the nodes below it.
+		rb = [4]byte{}
 		n = n.children[len(n.children)-1]
 		switch n.nType {
 		case param:
