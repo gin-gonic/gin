@@ -1259,3 +1259,47 @@ func TestRouterQueryMethod(t *testing.T) {
 	router.ServeHTTP(w2, req2)
 	assert.Equal(t, http.StatusNotFound, w2.Code)
 }
+
+// recordingResponseWriter records the order of WriteHeader and Write calls
+// made through a custom ResponseWriter installed by middleware.
+type recordingResponseWriter struct {
+	ResponseWriter
+	events *[]string
+}
+
+func (w *recordingResponseWriter) WriteHeader(code int) {
+	*w.events = append(*w.events, fmt.Sprintf("WriteHeader(%d)", code))
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *recordingResponseWriter) Write(data []byte) (int, error) {
+	*w.events = append(*w.events, "Write")
+	return w.ResponseWriter.Write(data)
+}
+
+// TestServeErrorWriteHeaderBeforeWrite is a regression test for
+// https://github.com/gin-gonic/gin/issues/3284: serveError must call
+// WriteHeader(code) before Write(defaultMessage) so a custom ResponseWriter
+// learns the error status before the body is written, instead of seeing
+// Write first (which per net/http implies 200 OK).
+func TestServeErrorWriteHeaderBeforeWrite(t *testing.T) {
+	SetMode(TestMode)
+	router := New()
+
+	var events []string
+	router.Use(func(c *Context) {
+		c.Writer = &recordingResponseWriter{ResponseWriter: c.Writer, events: &events}
+		c.Next()
+	})
+	router.GET("/exists", func(c *Context) {
+		c.String(http.StatusOK, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodGet, "/does-not-exist", nil)
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, []string{"WriteHeader(404)", "Write"}, events)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Equal(t, "404 page not found", w.Body.String())
+}
