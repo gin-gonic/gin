@@ -7,6 +7,7 @@ package binding
 import (
 	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -23,7 +24,7 @@ func TestBsonBindingValidates(t *testing.T) {
 	var s S
 	require.Error(t, BSON.BindBody(data, &s))
 
-	req, _ := http.NewRequest("POST", "/", bytes.NewReader(data))
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(data))
 	var s2 S
 	require.Error(t, BSON.Bind(req, &s2))
 }
