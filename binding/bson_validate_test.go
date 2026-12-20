@@ -27,4 +27,7 @@ func TestBsonBindingValidates(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(data))
 	var s2 S
 	require.Error(t, BSON.Bind(req, &s2))
+
+	var s3 S
+	require.Error(t, BSON.BindBody([]byte("not bson"), &s3))
 }
