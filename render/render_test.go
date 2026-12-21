@@ -163,7 +163,8 @@ func (w *errorWriter) WriteHeader(statusCode int) {
 
 func (w *errorWriter) Write(buf []byte) (int, error) {
 	w.writeCount++
-	if (w.bufString != "" && string(buf) == w.bufString) || (w.ErrThreshold > 0 && w.writeCount >= w.ErrThreshold) {
+	if (w.bufString != "" && string(buf) == w.bufString) ||
+		(w.ErrThreshold > 0 && w.writeCount >= w.ErrThreshold) {
 		return 0, errors.New(`write error`)
 	}
 	if w.ResponseRecorder == nil {
@@ -252,7 +253,11 @@ func TestRenderAsciiJSON(t *testing.T) {
 	err := (AsciiJSON{data1}).Render(w1)
 
 	require.NoError(t, err)
-	assert.JSONEq(t, "{\"lang\":\"GO\\u8bed\\u8a00\",\"tag\":\"\\u003cbr\\u003e\"}", w1.Body.String())
+	assert.JSONEq(
+		t,
+		"{\"lang\":\"GO\\u8bed\\u8a00\",\"tag\":\"\\u003cbr\\u003e\"}",
+		w1.Body.String(),
+	)
 	assert.Equal(t, "application/json", w1.Header().Get("Content-Type"))
 
 	w2 := httptest.NewRecorder()
@@ -757,7 +762,9 @@ func TestRenderHTMLDebugPanics(t *testing.T) {
 
 func TestRenderHTMLTemplateError(t *testing.T) {
 	w := httptest.NewRecorder()
-	templ := template.Must(template.New("t").Parse(`Hello {{if .name}}{{.name.DoesNotExist}}{{end}}`))
+	templ := template.Must(
+		template.New("t").Parse(`Hello {{if .name}}{{.name.DoesNotExist}}{{end}}`),
+	)
 
 	htmlRender := HTMLProduction{Template: templ}
 	instance := htmlRender.Instance("t", map[string]any{
