@@ -457,6 +457,21 @@ func TestBindingQueryBoolFail(t *testing.T) {
 		"bool_foo=unused", "")
 }
 
+func TestBindingRootNilPointer(t *testing.T) {
+	type request struct {
+		ID string `form:"id" header:"id" binding:"required"`
+	}
+
+	for _, b := range []Binding{Query, Form, FormPost, Header} {
+		t.Run(b.Name(), func(t *testing.T) {
+			var obj *request
+			err := b.Bind(requestWithBody(http.MethodGet, "/", ""), &obj)
+			require.ErrorContains(t, err, "'required' tag")
+			assert.NotNil(t, obj)
+		})
+	}
+}
+
 func TestBindingQueryStringMap(t *testing.T) {
 	b := Query
 

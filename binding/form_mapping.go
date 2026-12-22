@@ -87,6 +87,16 @@ func (form formSource) TrySet(
 }
 
 func mappingByPtr(ptr any, setter setter, tag string) error {
+	// Allocate nil pointers at the root, mapping only does so for values it sets.
+	for v := reflect.ValueOf(ptr); v.Kind() == reflect.Pointer; v = v.Elem() {
+		if v.IsNil() {
+			if !v.CanSet() {
+				break
+			}
+			v.Set(reflect.New(v.Type().Elem()))
+		}
+	}
+
 	_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag)
 	return err
 }

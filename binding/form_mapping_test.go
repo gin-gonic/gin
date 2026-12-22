@@ -490,6 +490,34 @@ func TestMappingPtrField(t *testing.T) {
 	assert.EqualValues(t, 2, req2.Items[1].Key)
 }
 
+func TestMappingRootNilPointer(t *testing.T) {
+	type request struct {
+		F      int `form:"f"`
+		Nested *struct {
+			G int `form:"g"`
+		}
+	}
+
+	// The root is allocated without input, nested pointers are not.
+	var empty *request
+	require.NoError(t, mappingByPtr(&empty, formSource{}, "form"))
+	assert.Equal(t, &request{}, empty)
+
+	var filled *request
+	require.NoError(t, mappingByPtr(&filled, formSource{"f": {"1"}}, "form"))
+	assert.Equal(t, &request{F: 1}, filled)
+
+	// An already allocated root is kept.
+	existing := &request{F: 2}
+	root := existing
+	require.NoError(t, mappingByPtr(&root, formSource{}, "form"))
+	assert.Same(t, existing, root)
+	assert.Equal(t, 2, root.F)
+
+	// A nil pointer that cannot be set is left alone.
+	require.NoError(t, mappingByPtr((*request)(nil), formSource{}, "form"))
+}
+
 func TestMappingMapField(t *testing.T) {
 	var s struct {
 		M map[string]int
