@@ -1001,6 +1001,24 @@ func TestPrepareTrustedCIRDsWith(t *testing.T) {
 	}
 }
 
+func TestSetTrustedProxiesWithInvalidEntryTrustsNoProxies(t *testing.T) {
+	r := New()
+
+	// A valid entry before the invalid one must not remain trusted:
+	// applying only the successfully parsed prefix would fail open,
+	// in this case trusting every IPv6 proxy via ::/0.
+	err := r.SetTrustedProxies([]string{
+		"::/0",
+		"192.168.0.0/16",
+		"172.16.0.256",
+	})
+
+	require.Error(t, err)
+	assert.Nil(t, r.trustedCIDRs)
+	assert.False(t, r.isTrustedProxy(net.ParseIP("2001:db8::1")))
+	assert.False(t, r.isTrustedProxy(net.ParseIP("192.168.1.1")))
+}
+
 func parseCIDR(cidr string) *net.IPNet {
 	_, parsedCIDR, err := net.ParseCIDR(cidr)
 	if err != nil {

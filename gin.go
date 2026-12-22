@@ -506,7 +506,7 @@ func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
 		if !strings.Contains(trustedProxy, "/") {
 			ip := parseIP(trustedProxy)
 			if ip == nil {
-				return cidr, &net.ParseError{Type: "IP address", Text: trustedProxy}
+				return nil, &net.ParseError{Type: "IP address", Text: trustedProxy}
 			}
 
 			switch len(ip) {
@@ -518,7 +518,7 @@ func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
 		}
 		_, cidrNet, err := net.ParseCIDR(trustedProxy)
 		if err != nil {
-			return cidr, err
+			return nil, err
 		}
 		cidr = append(cidr, cidrNet)
 	}
@@ -532,7 +532,9 @@ func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
 // feature is enabled by default, and it also trusts all proxies
 // by default. If you want to disable this feature, use
 // Engine.SetTrustedProxies(nil), then Context.ClientIP() will
-// return the remote address directly.
+// return the remote address directly. If any entry in the list is
+// invalid, an error is returned and no proxies are trusted, rather
+// than trusting the entries that happened to parse before it.
 func (engine *Engine) SetTrustedProxies(trustedProxies []string) error {
 	engine.trustedProxies = trustedProxies
 	return engine.parseTrustedProxies()
