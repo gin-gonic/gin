@@ -6,6 +6,7 @@ package gin
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -29,7 +30,12 @@ func formatAsDate(t time.Time) string {
 	return fmt.Sprintf("%d/%02d/%02d", year, month, day)
 }
 
-func setupHTMLFiles(t *testing.T, mode string, tls bool, loadMethod func(*Engine)) *httptest.Server {
+func setupHTMLFiles(
+	t *testing.T,
+	mode string,
+	tls bool,
+	loadMethod func(*Engine),
+) *httptest.Server {
 	SetMode(mode)
 	defer SetMode(TestMode)
 
@@ -46,7 +52,7 @@ func setupHTMLFiles(t *testing.T, mode string, tls bool, loadMethod func(*Engine
 		})
 		router.GET("/raw", func(c *Context) {
 			c.HTML(http.StatusOK, "raw.tmpl", map[string]any{
-				"now": time.Date(2017, 07, 01, 0, 0, 0, 0, time.UTC), //nolint:gofumpt
+				"now": time.Date(2017, 0o7, 0o1, 0, 0, 0, 0, time.UTC),
 			})
 		})
 	})
@@ -75,8 +81,9 @@ func TestLoadHTMLGlobDebugMode(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -92,13 +99,19 @@ func TestH2c(t *testing.T) {
 	r.GET("/", func(c *Context) {
 		c.String(200, "<h1>Hello world</h1>")
 	})
+	serverDone := make(chan struct{})
 	go func() {
+		defer close(serverDone)
 		err := http.Serve(ln, r.Handler())
-		if err != nil {
+		if err != nil && !errors.Is(err, net.ErrClosed) {
 			t.Log(err)
 		}
 	}()
-	defer ln.Close()
+	// Wait for the server goroutine so it never logs after the test returns.
+	defer func() {
+		ln.Close()
+		<-serverDone
+	}()
 
 	url := "http://" + ln.Addr().String() + "/"
 
@@ -113,8 +126,9 @@ func TestH2c(t *testing.T) {
 
 	res, err := httpClient.Get(url)
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -133,8 +147,9 @@ func TestLoadHTMLGlobTestMode(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -153,8 +168,9 @@ func TestLoadHTMLGlobReleaseMode(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -180,8 +196,9 @@ func TestLoadHTMLGlobUsingTLS(t *testing.T) {
 	client := &http.Client{Transport: tr}
 	res, err := client.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -200,8 +217,9 @@ func TestLoadHTMLGlobFromFuncMap(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/raw")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "Date: 2017/07/01", string(resp))
@@ -231,8 +249,9 @@ func TestLoadHTMLFilesTestMode(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -251,8 +270,9 @@ func TestLoadHTMLFilesDebugMode(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -271,8 +291,9 @@ func TestLoadHTMLFilesReleaseMode(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -298,8 +319,9 @@ func TestLoadHTMLFilesUsingTLS(t *testing.T) {
 	client := &http.Client{Transport: tr}
 	res, err := client.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -318,8 +340,9 @@ func TestLoadHTMLFilesFuncMap(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/raw")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "Date: 2017/07/01", string(resp))
@@ -340,8 +363,9 @@ func TestLoadHTMLFSTestMode(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -360,8 +384,9 @@ func TestLoadHTMLFSDebugMode(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -380,8 +405,9 @@ func TestLoadHTMLFSReleaseMode(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -407,8 +433,9 @@ func TestLoadHTMLFSUsingTLS(t *testing.T) {
 	client := &http.Client{Transport: tr}
 	res, err := client.Get(ts.URL + "/test")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
@@ -427,8 +454,9 @@ func TestLoadHTMLFSFuncMap(t *testing.T) {
 
 	res, err := http.Get(ts.URL + "/raw")
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
 	}
+	defer res.Body.Close()
 
 	resp, _ := io.ReadAll(res.Body)
 	assert.Equal(t, "Date: 2017/07/01", string(resp))
@@ -455,7 +483,10 @@ func TestAddRoute(t *testing.T) {
 func TestAddRouteFails(t *testing.T) {
 	router := New()
 	assert.Panics(t, func() { router.addRoute("", "/", HandlersChain{func(_ *Context) {}}) })
-	assert.Panics(t, func() { router.addRoute(http.MethodGet, "a", HandlersChain{func(_ *Context) {}}) })
+	assert.Panics(
+		t,
+		func() { router.addRoute(http.MethodGet, "a", HandlersChain{func(_ *Context) {}}) },
+	)
 	assert.Panics(t, func() { router.addRoute(http.MethodGet, "/", HandlersChain{}) })
 
 	router.addRoute(http.MethodPost, "/post", HandlersChain{func(_ *Context) {}})
@@ -686,8 +717,7 @@ func TestEngineHandleContextManyReEntries(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, n)
 
-		switch {
-		case count > 0:
+		if count > 0 {
 			c.Request.URL.Path = "/" + strconv.Itoa(count-1)
 			r.HandleContext(c)
 		}
@@ -902,7 +932,9 @@ func TestPrepareTrustedCIRDsWith(t *testing.T) {
 
 	// valid ipv6 address
 	{
-		expectedTrustedCIDRs := []*net.IPNet{parseCIDR("2002:0000:0000:1234:abcd:ffff:c0a8:0101/128")}
+		expectedTrustedCIDRs := []*net.IPNet{
+			parseCIDR("2002:0000:0000:1234:abcd:ffff:c0a8:0101/128"),
+		}
 		err := r.SetTrustedProxies([]string{"2002:0000:0000:1234:abcd:ffff:c0a8:0101"})
 
 		require.NoError(t, err)
@@ -972,7 +1004,7 @@ func TestPrepareTrustedCIRDsWith(t *testing.T) {
 func parseCIDR(cidr string) *net.IPNet {
 	_, parsedCIDR, err := net.ParseCIDR(cidr)
 	if err != nil {
-		fmt.Println(err)
+		panic(err)
 	}
 	return parsedCIDR
 }
@@ -1003,8 +1035,24 @@ func TestNewOptionFunc(t *testing.T) {
 	r := New(fc)
 
 	routes := r.Routes()
-	assertRoutePresent(t, routes, RouteInfo{Path: "/test1", Method: http.MethodGet, Handler: "github.com/gin-gonic/gin.handlerTest1"})
-	assertRoutePresent(t, routes, RouteInfo{Path: "/test2", Method: http.MethodGet, Handler: "github.com/gin-gonic/gin.handlerTest2"})
+	assertRoutePresent(
+		t,
+		routes,
+		RouteInfo{
+			Path:    "/test1",
+			Method:  http.MethodGet,
+			Handler: "github.com/gin-gonic/gin.handlerTest1",
+		},
+	)
+	assertRoutePresent(
+		t,
+		routes,
+		RouteInfo{
+			Path:    "/test2",
+			Method:  http.MethodGet,
+			Handler: "github.com/gin-gonic/gin.handlerTest2",
+		},
+	)
 }
 
 func TestWithOptionFunc(t *testing.T) {
@@ -1020,8 +1068,24 @@ func TestWithOptionFunc(t *testing.T) {
 	})
 
 	routes := r.Routes()
-	assertRoutePresent(t, routes, RouteInfo{Path: "/test1", Method: http.MethodGet, Handler: "github.com/gin-gonic/gin.handlerTest1"})
-	assertRoutePresent(t, routes, RouteInfo{Path: "/test2", Method: http.MethodGet, Handler: "github.com/gin-gonic/gin.handlerTest2"})
+	assertRoutePresent(
+		t,
+		routes,
+		RouteInfo{
+			Path:    "/test1",
+			Method:  http.MethodGet,
+			Handler: "github.com/gin-gonic/gin.handlerTest1",
+		},
+	)
+	assertRoutePresent(
+		t,
+		routes,
+		RouteInfo{
+			Path:    "/test2",
+			Method:  http.MethodGet,
+			Handler: "github.com/gin-gonic/gin.handlerTest2",
+		},
+	)
 }
 
 func TestReadHeaderTimeoutDefault(t *testing.T) {
