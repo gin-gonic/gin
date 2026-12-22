@@ -1184,3 +1184,54 @@ func TestMappingEmptyValues(t *testing.T) {
 		assert.Equal(t, []int{1, 2, 3}, s.SliceCsv)
 	})
 }
+
+// formDate is a custom date type that only implements UnmarshalJSON, like the
+// types users commonly define for JSON APIs and then reuse in query structs.
+type formDate time.Time
+
+func (d *formDate) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return err
+	}
+	*d = formDate(t)
+	return nil
+}
+
+func TestMappingCustomJSONTypeForm(t *testing.T) {
+	// A plain (unquoted) date in a query/form value must reach the type's
+	// UnmarshalJSON as a JSON string instead of failing to parse.
+	var s struct {
+		T formDate `form:"t"`
+	}
+	err := mappingByPtr(&s, formSource{"t": {"2024-08-09"}}, "form")
+	require.NoError(t, err)
+	assert.Equal(t, "2024-08-09", time.Time(s.T).Format("2006-01-02"))
+
+	// Slices of such types go through the same path per element.
+	var sl struct {
+		T []formDate `form:"t"`
+	}
+	err = mappingByPtr(&sl, formSource{"t": {"2024-08-09", "2024-08-10"}}, "form")
+	require.NoError(t, err)
+	require.Len(t, sl.T, 2)
+	assert.Equal(t, "2024-08-10", time.Time(sl.T[1]).Format("2006-01-02"))
+
+	// A struct field given an actual JSON object keeps working as before.
+	var obj struct {
+		P struct {
+			Name string `json:"name"`
+		} `form:"p"`
+	}
+	err = mappingByPtr(&obj, formSource{"p": {`{"name":"gin"}`}}, "form")
+	require.NoError(t, err)
+	assert.Equal(t, "gin", obj.P.Name)
+
+	// Genuinely invalid values still report an error.
+	var bad struct {
+		T formDate `form:"t"`
+	}
+	err = mappingByPtr(&bad, formSource{"t": {"not-a-date"}}, "form")
+	require.Error(t, err)
+}
