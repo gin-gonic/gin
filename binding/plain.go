@@ -1,6 +1,7 @@
 package binding
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,7 +26,8 @@ func (plainBinding) Bind(req *http.Request, obj any) error {
 }
 
 func (plainBinding) BindBody(body []byte, obj any) error {
-	return decodePlain(body, obj)
+	// decodePlain retains its input. Keep the caller's cached body independent.
+	return decodePlain(bytes.Clone(body), obj)
 }
 
 func decodePlain(data []byte, obj any) error {
