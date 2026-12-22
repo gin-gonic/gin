@@ -831,8 +831,12 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 		}
 		if httpMethod != http.MethodConnect && rPath != "/" {
 			if value.tsr && engine.RedirectTrailingSlash {
-				redirectTrailingSlash(c)
-				return
+				// Do not remove a trailing slash if nothing handles the result.
+				trimmed, ok := strings.CutSuffix(rPath, "/")
+				if !ok || root.getValue(trimmed, nil, c.skippedNodes, unescape).handlers != nil {
+					redirectTrailingSlash(c)
+					return
+				}
 			}
 			if engine.RedirectFixedPath && redirectFixedPath(c, root, engine.RedirectFixedPath) {
 				return
