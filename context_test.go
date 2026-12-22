@@ -1046,6 +1046,73 @@ func TestContextQueryAndPostForm(t *testing.T) {
 	assert.Empty(t, dicts)
 }
 
+func TestContextPostFormQueryMethod(t *testing.T) {
+	newContext := func() *Context {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(
+			MethodQuery,
+			"/search?page=2",
+			strings.NewReader("term=gin"),
+		)
+		c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+		return c
+	}
+	var obj struct {
+		Term string `form:"term"`
+		Page int    `form:"page"`
+	}
+
+	c := newContext()
+	assert.Equal(t, "gin", c.PostForm("term"))
+	require.NoError(t, c.ShouldBind(&obj))
+	assert.Equal(t, "gin", obj.Term)
+	assert.Equal(t, 2, obj.Page)
+
+	// Looking for a multipart form first must not lose the urlencoded body.
+	c = newContext()
+	_, err := c.MultipartForm()
+	require.ErrorIs(t, err, http.ErrNotMultipart)
+	assert.Equal(t, "gin", c.PostForm("term"))
+
+	c = newContext()
+	_, err = c.FormFile("file")
+	require.ErrorIs(t, err, http.ErrNotMultipart)
+	assert.Equal(t, "gin", c.PostForm("term"))
+}
+
+func TestContextQueryMethodInvalidForm(t *testing.T) {
+	// Errors must be the same as for POST.
+	for _, method := range []string{http.MethodPost, MethodQuery} {
+		newContext := func() *Context {
+			c, _ := CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(method, "/search", strings.NewReader("term=%zz"))
+			c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+			return c
+		}
+
+		_, err := newContext().MultipartForm()
+		require.ErrorIs(t, err, http.ErrNotMultipart, method)
+
+		_, err = newContext().FormFile("file")
+		require.ErrorIs(t, err, http.ErrNotMultipart, method)
+
+		var obj struct{}
+		require.ErrorContains(t, newContext().ShouldBind(&obj), "invalid URL escape", method)
+
+		assert.Empty(t, newContext().PostForm("term"), method)
+
+		// A bad URL query is reported, but the multipart form is still returned.
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request = createMultipartRequest()
+		c.Request.Method = method
+		c.Request.URL.RawQuery = "page=%zz"
+		form, err := c.MultipartForm()
+		require.ErrorContains(t, err, "invalid URL escape", method)
+		require.NotNil(t, form, method)
+		assert.Equal(t, []string{"bar"}, form.Value["foo"], method)
+	}
+}
+
 func TestContextPostFormMultipart(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.Request = createMultipartRequest()
