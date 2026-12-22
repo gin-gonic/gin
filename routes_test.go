@@ -577,6 +577,27 @@ func TestRouteStaticFileFS(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w3.Code)
 }
 
+func TestRouteStaticWithGroupParam(t *testing.T) {
+	router := New()
+	router.Group("/tenants/:tenant").Static("/assets", "testdata")
+	router.Group("/projects/:filepath").StaticFS("/assets", http.Dir("testdata"))
+
+	for _, prefix := range []string{"/tenants/acme/assets", "/projects/demo/assets"} {
+		t.Run(prefix, func(t *testing.T) {
+			w := PerformRequest(router, http.MethodGet, prefix+"/test_file.txt")
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Contains(t, w.Body.String(), "This is a test file")
+
+			w = PerformRequest(router, http.MethodHead, prefix+"/test_file.txt")
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Empty(t, w.Body.String())
+
+			w = PerformRequest(router, http.MethodGet, prefix+"/missing.txt")
+			assert.Equal(t, http.StatusNotFound, w.Code)
+		})
+	}
+}
+
 // TestRouteStaticListingDir tests that static directory listing is enabled when configured.
 func TestRouteStaticListingDir(t *testing.T) {
 	router := New()
