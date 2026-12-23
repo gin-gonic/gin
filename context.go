@@ -1212,7 +1212,10 @@ func (c *Context) Cookie(name string) (string, error) {
 
 // Render writes the response headers and calls render.Render to render data.
 func (c *Context) Render(code int, r render.Render) {
-	c.Status(code)
+	// Callers pass -1 to keep the current status, which is not a valid code for c.Writer.
+	if code > 0 {
+		c.Status(code)
+	}
 
 	if !bodyAllowedForStatus(code) {
 		r.WriteContentType(c.Writer)

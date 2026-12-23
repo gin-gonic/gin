@@ -1196,6 +1196,61 @@ func TestContextRenderIfErr(t *testing.T) {
 	assert.Equal(t, errorMsgs{&Error{Err: errTestRender, Type: 1}}, c.Errors)
 }
 
+type statusRecordingWriter struct {
+	ResponseWriter
+	codes []int
+}
+
+func (w *statusRecordingWriter) WriteHeader(code int) {
+	w.codes = append(w.codes, code)
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func TestContextRenderKeepsStatusWithWrappedWriter(t *testing.T) {
+	tests := []struct {
+		name       string
+		handler    HandlerFunc
+		wantCodes  []int
+		wantStatus int
+	}{
+		{
+			name:       "SSEvent",
+			handler:    func(c *Context) { c.SSEvent("message", "payload") },
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "SSEvent after Status",
+			handler: func(c *Context) {
+				c.Status(http.StatusAccepted)
+				c.SSEvent("message", "payload")
+			},
+			wantCodes:  []int{http.StatusAccepted},
+			wantStatus: http.StatusAccepted,
+		},
+		{
+			name:       "Redirect",
+			handler:    func(c *Context) { c.Redirect(http.StatusFound, "/login") },
+			wantCodes:  []int{http.StatusFound},
+			wantStatus: http.StatusFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+			writer := &statusRecordingWriter{ResponseWriter: c.Writer}
+			c.Writer = writer
+
+			tt.handler(c)
+
+			assert.Equal(t, tt.wantCodes, writer.codes)
+			assert.Equal(t, tt.wantStatus, w.Code)
+		})
+	}
+}
+
 // Tests that the response is serialized as JSON
 // and Content-Type is set to application/json
 // and special HTML characters are escaped
