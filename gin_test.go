@@ -894,6 +894,14 @@ func TestEngineHandleContextUseEscapedPathOverride(t *testing.T) {
 	})
 }
 
+func TestPrepareTrustedCIDRsIPv4MappedAddress(t *testing.T) {
+	r := New()
+
+	require.NoError(t, r.SetTrustedProxies([]string{"::ffff:10.0.0.1"}))
+	assert.True(t, r.isTrustedProxy(net.ParseIP("10.0.0.1")))
+	assert.False(t, r.isTrustedProxy(net.ParseIP("::1")))
+}
+
 func TestPrepareTrustedCIRDsWith(t *testing.T) {
 	r := New()
 
