@@ -1,18 +1,17 @@
-name: Hotsym Benchmark Guard
+name: Hotsym Perf Check
 
 on:
   pull_request:
-    branches: [master, main]
 
 permissions:
   contents: read
   pull-requests: write
 
 jobs:
-  hotsym:
+  perf:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -20,4 +19,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - uses: coltonbawkins1-oss/hotsym@v0.1.3
+      - uses: coltonbawkins1-oss/hotsym@v1
+        with:
+          bench: "BenchmarkOneRouteJSON$|BenchmarkGithub$"
+          fail-on-regression: "true"
