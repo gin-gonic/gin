@@ -2209,6 +2209,25 @@ func TestContextTypedError(t *testing.T) {
 	assert.Equal(t, []string{"externo 0", "interno 0"}, c.Errors.Errors())
 }
 
+func TestContextErrorWrappedError(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+
+	inner := &Error{
+		Err:  errors.New("record not found"),
+		Type: ErrorTypePublic,
+		Meta: "some data",
+	}
+	wrapped := fmt.Errorf("load user 42: %w", inner)
+
+	got := c.Error(wrapped)
+	assert.Len(t, c.Errors, 1)
+	assert.Same(t, got, c.Errors.Last())
+	assert.Equal(t, "load user 42: record not found", got.Error())
+	assert.Equal(t, wrapped, got.Err)
+	assert.Equal(t, ErrorTypePublic, got.Type)
+	assert.Equal(t, "some data", got.Meta)
+}
+
 func TestContextAbortWithError(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
