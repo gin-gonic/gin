@@ -263,12 +263,18 @@ func (c *Context) Error(err error) *Error {
 		panic("err is nil")
 	}
 
-	var parsedError *Error
-	ok := errors.As(err, &parsedError)
+	parsedError, ok := err.(*Error)
 	if !ok {
 		parsedError = &Error{
 			Err:  err,
 			Type: ErrorTypePrivate,
+		}
+		// Keep the whole err so that no wrapping message is lost,
+		// and take Type and Meta from the *Error it wraps, if any.
+		var wrapped *Error
+		if errors.As(err, &wrapped) && wrapped != nil {
+			parsedError.Type = wrapped.Type
+			parsedError.Meta = wrapped.Meta
 		}
 	}
 
