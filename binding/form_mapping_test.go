@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"mime/multipart"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -498,6 +499,23 @@ func TestMappingMapField(t *testing.T) {
 	err := mappingByPtr(&s, formSource{"M": {`{"one": 1}`}}, "form")
 	require.NoError(t, err)
 	assert.Equal(t, map[string]int{"one": 1}, s.M)
+}
+
+func TestMappingNamedMap(t *testing.T) {
+	type filters map[string]string
+
+	form := map[string][]string{"a": {"1", "2"}}
+
+	values := url.Values{}
+	require.NoError(t, mapForm(&values, form))
+	assert.Equal(t, url.Values{"a": {"1", "2"}}, values)
+
+	f := filters{}
+	require.NoError(t, mapForm(&f, form))
+	assert.Equal(t, filters{"a": "2"}, f)
+
+	var nilValues url.Values
+	require.ErrorIs(t, mapForm(&nilValues, form), ErrConvertMapStringSlice)
 }
 
 func TestMappingIgnoredCircularRef(t *testing.T) {
