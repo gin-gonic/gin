@@ -313,7 +313,11 @@ func TestDefaultLogFormatterPadding(t *testing.T) {
 		Path:         "/caf\u00e9/\"q\"",
 		ErrorMessage: "Error #01: not found\n",
 	}
-	assert.Equal(t, "[GIN] 2018/12/07 - 09:11:42 | 404 |     25\u00b5s |             ::1 | OPTIONS  \"/caf\u00e9/\\\"q\\\"\"\nError #01: not found\n", defaultLogFormatter(param))
+	assert.Equal(
+		t,
+		"[GIN] 2018/12/07 - 09:11:42 | 404 |     25\u00b5s |             ::1 | OPTIONS  \"/caf\u00e9/\\\"q\\\"\"\nError #01: not found\n",
+		defaultLogFormatter(param),
+	)
 
 	param = LogFormatterParams{
 		TimeStamp:  timeStamp,
@@ -323,7 +327,11 @@ func TestDefaultLogFormatterPadding(t *testing.T) {
 		Method:     "PROPFIND",
 		Path:       "/a\tb\x00",
 	}
-	assert.Equal(t, "[GIN] 2018/12/07 - 09:11:42 |   0 |    1.5ms | 2001:db8:85a3::8a2e:370:7334 | PROPFIND  \"/a\\tb\\x00\"\n", defaultLogFormatter(param))
+	assert.Equal(
+		t,
+		"[GIN] 2018/12/07 - 09:11:42 |   0 |    1.5ms | 2001:db8:85a3::8a2e:370:7334 | PROPFIND  \"/a\\tb\\x00\"\n",
+		defaultLogFormatter(param),
+	)
 }
 
 func BenchmarkDefaultLogFormatter(b *testing.B) {
