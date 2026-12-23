@@ -127,6 +127,54 @@ func TestMappingPrivateField(t *testing.T) {
 	assert.Equal(t, 0, s.f)
 }
 
+func TestMappingUnexportedEmbeddedPointer(t *testing.T) {
+	type paging struct {
+		Page int `form:"page"`
+	}
+	var s struct {
+		*paging
+	}
+
+	// nothing to set, the pointer stays nil
+	err := mappingByPtr(&s, formSource{}, "form")
+	require.NoError(t, err)
+	assert.Nil(t, s.paging)
+
+	// a nil pointer to an unexported struct cannot be allocated
+	err = mappingByPtr(&s, formSource{"page": {"2"}}, "form")
+	require.EqualError(t, err, "cannot set embedded pointer to unexported struct: binding.paging")
+	assert.Nil(t, s.paging)
+
+	// an initialized pointer is bound
+	s.paging = &paging{}
+	err = mappingByPtr(&s, formSource{"page": {"2"}}, "form")
+	require.NoError(t, err)
+	assert.Equal(t, 2, s.Page)
+}
+
+func TestMappingUnexportedEmbeddedNonStruct(t *testing.T) {
+	type status string
+	type tags []string
+	type size int
+	var s struct {
+		status
+		tags
+		*size
+		Name string `form:"name"`
+	}
+
+	err := mappingByPtr(
+		&s,
+		formSource{"status": {"open"}, "tags": {"a"}, "size": {"1"}, "name": {"gin"}},
+		"form",
+	)
+	require.NoError(t, err)
+	assert.Empty(t, s.status)
+	assert.Nil(t, s.tags)
+	assert.Nil(t, s.size)
+	assert.Equal(t, "gin", s.Name)
+}
+
 func TestMappingUnknownFieldType(t *testing.T) {
 	var s struct {
 		U uintptr

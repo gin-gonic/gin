@@ -115,6 +115,12 @@ func mapping(
 			return false, err
 		}
 		if isNew && isSet {
+			if !field.IsExported() {
+				return false, fmt.Errorf(
+					"cannot set embedded pointer to unexported struct: %s",
+					value.Type().Elem(),
+				)
+			}
 			value.Set(vPtr)
 		}
 		return isSet, nil
@@ -136,8 +142,15 @@ func mapping(
 		var isSet bool
 		for i := range value.NumField() {
 			sf := tValue.Field(i)
-			if sf.PkgPath != "" && !sf.Anonymous { // unexported
-				continue
+			if !sf.IsExported() {
+				// only an embedded struct, or a pointer to one, can have fields that are settable
+				ft := sf.Type
+				if ft.Kind() == reflect.Pointer {
+					ft = ft.Elem()
+				}
+				if !sf.Anonymous || ft.Kind() != reflect.Struct {
+					continue
+				}
 			}
 			ok, err := mapping(value.Field(i), sf, setter, tag)
 			if err != nil {
