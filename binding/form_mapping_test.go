@@ -1184,3 +1184,43 @@ func TestMappingEmptyValues(t *testing.T) {
 		assert.Equal(t, []int{1, 2, 3}, s.SliceCsv)
 	})
 }
+
+func TestMappingSingleEmptyValueUsesCollectionDefault(t *testing.T) {
+	var s struct {
+		Slice    []int     `form:"slice,default=1;2"`
+		SliceCsv []string  `form:"slice_csv,default=a;b" collection_format:"csv"`
+		Array    [2]int    `form:"array,default=1;2"`
+		ArrayCsv [2]string `form:"array_csv,default=a;b" collection_format:"csv"`
+	}
+	err := mappingByPtr(&s, formSource{
+		"slice":     {""},
+		"slice_csv": {""},
+		"array":     {""},
+		"array_csv": {""},
+	}, "form")
+	require.NoError(t, err)
+	assert.Equal(t, []int{1, 2}, s.Slice)
+	assert.Equal(t, []string{"a", "b"}, s.SliceCsv)
+	assert.Equal(t, [2]int{1, 2}, s.Array)
+	assert.Equal(t, [2]string{"a", "b"}, s.ArrayCsv)
+}
+
+func TestMappingEmptyValuesKeptInCollections(t *testing.T) {
+	var s struct {
+		NoDefault []string  `form:"no_default"`
+		Repeated  []string  `form:"repeated,default=a;b"`
+		Array     [2]string `form:"array,default=a;b"`
+		Pointer   *[]int    `form:"pointer,default=1;2"`
+	}
+	err := mappingByPtr(&s, formSource{
+		"no_default": {""},
+		"repeated":   {"", "c"},
+		"array":      {"", "c"},
+		"pointer":    {""},
+	}, "form")
+	require.NoError(t, err)
+	assert.Equal(t, []string{""}, s.NoDefault)
+	assert.Equal(t, []string{"", "c"}, s.Repeated)
+	assert.Equal(t, [2]string{"", "c"}, s.Array)
+	assert.Equal(t, &[]int{0}, s.Pointer)
+}
