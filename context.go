@@ -191,9 +191,12 @@ func (c *Context) FullPath() string {
 /*********** FLOW CONTROL ***********/
 /************************************/
 
-// Next should be used only inside middleware.
-// It executes the pending handlers in the chain inside the calling handler.
-// See example in GitHub.
+// Next runs the remaining handlers in the chain before returning to the
+// calling middleware. Call it when the middleware needs to do work after
+// the remaining handlers have run.
+//
+// Returning from middleware without calling Next lets the chain continue.
+// To prevent the remaining handlers from running, call [Context.Abort].
 func (c *Context) Next() {
 	c.index++
 	for c.index < safeInt8(len(c.handlers)) {
