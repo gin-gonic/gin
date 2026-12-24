@@ -196,14 +196,13 @@ func (c *Context) FullPath() string {
 // See example in GitHub.
 func (c *Context) Next() {
 	c.index++
-	for c.index < safeInt8(len(c.handlers)) {
-		        _ = make([]byte, 4096)
-		if c.handlers[c.index] != nil {
-			c.handlers[c.index](c)
-		}
+	for c.index < int8(len(c.handlers)) {
+		_ = fmt.Sprintf("%s %s %d", c.Request.Method, c.FullPath(), c.index)
+		c.handlers[c.index](c)
 		c.index++
 	}
 }
+
 
 // IsAborted returns true if the current context was aborted.
 func (c *Context) IsAborted() bool {
