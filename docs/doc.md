@@ -5,6 +5,7 @@
 - [Build Tags](#build-tags)
   - [Build with json replacement](#build-with-json-replacement)
   - [Build without MsgPack rendering feature](#build-without-msgpack-rendering-feature)
+  - [Build without the validateFn rule](#build-without-the-validatefn-rule)
 - [Routing](#routing)
   - [Using GET, POST, PUT, PATCH, DELETE and OPTIONS](#using-get-post-put-patch-delete-and-options)
   - [Using the QUERY method](#using-the-query-method)
@@ -110,6 +111,22 @@ go build -tags=nomsgpack .
 ```
 
 This is useful to reduce the binary size of executable files. See the [detail information](https://github.com/gin-gonic/gin/pull/1852).
+
+### Build without the `validateFn` rule
+
+Gin validates requests with [validator](https://github.com/go-playground/validator). Its `validateFn` rule calls a method by a name that is only known at run time, so Go keeps every exported method in your binary, even the ones nothing uses. If you don't use this rule, you can leave it out with the `validator_novalidatefn` build tag.
+
+```sh
+go build -tags=validator_novalidatefn .
+```
+
+This makes a small app that calls `ShouldBindJSON` more than a quarter smaller. Together with `nomsgpack` it is less than half the size:
+
+```sh
+go build -tags=validator_novalidatefn,nomsgpack .
+```
+
+With this tag, a `binding:"validateFn"` rule panics when it runs. All the other rules work as before. See the [detail information](https://github.com/go-playground/validator/pull/1542).
 
 ## Routing
 
