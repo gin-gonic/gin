@@ -431,9 +431,7 @@ func TestConcurrentHandleContext(t *testing.T) {
 	iterations := 200
 	for range iterations {
 		wg.Go(func() {
-			req, err := http.NewRequest(http.MethodGet, "/", nil)
-			assert.NoError(t, err)
-
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, req)
 
