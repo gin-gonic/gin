@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -140,15 +141,8 @@ func (c *Context) Copy() *Context {
 	cp.Params = make([]Param, len(cParams))
 	copy(cp.Params, cParams)
 
-	if c.Errors != nil {
-		cp.Errors = make(errorMsgs, len(c.Errors))
-		copy(cp.Errors, c.Errors)
-	}
-
-	if c.Accepted != nil {
-		cp.Accepted = make([]string, len(c.Accepted))
-		copy(cp.Accepted, c.Accepted)
-	}
+	cp.Errors = slices.Clone(c.Errors)
+	cp.Accepted = slices.Clone(c.Accepted)
 
 	return &cp
 }
@@ -191,9 +185,12 @@ func (c *Context) FullPath() string {
 /*********** FLOW CONTROL ***********/
 /************************************/
 
-// Next should be used only inside middleware.
-// It executes the pending handlers in the chain inside the calling handler.
-// See example in GitHub.
+// Next runs the remaining handlers in the chain before returning to the
+// calling middleware. Call it when the middleware needs to do work after
+// the remaining handlers have run.
+//
+// Returning from middleware without calling Next lets the chain continue.
+// To prevent the remaining handlers from running, call [Context.Abort].
 func (c *Context) Next() {
 	c.index++
 	for c.index < safeInt8(len(c.handlers)) {
@@ -263,8 +260,7 @@ func (c *Context) Error(err error) *Error {
 		panic("err is nil")
 	}
 
-	var parsedError *Error
-	ok := errors.As(err, &parsedError)
+	parsedError, ok := errors.AsType[*Error](err)
 	if !ok {
 		parsedError = &Error{
 			Err:  err,
@@ -694,9 +690,9 @@ func getMapFromFormData(m map[string][]string, key string) (map[string]string, b
 			continue
 		}
 
-		if j := strings.IndexByte(k[keyLen+1:], ']'); j > 0 {
+		if subKey, _, ok := strings.Cut(k[keyLen+1:], "]"); ok && subKey != "" {
 			found = true
-			d[k[keyLen+1:keyLen+1+j]] = v[0]
+			d[subKey] = v[0]
 		}
 	}
 
@@ -836,17 +832,13 @@ func (c *Context) BindUri(obj any) error {
 func (c *Context) MustBindWith(obj any, b binding.Binding) error {
 	err := c.ShouldBindWith(obj, b)
 	if err != nil {
-		var maxBytesErr *http.MaxBytesError
-
-		// Note: When using sonic or go-json as JSON encoder, they do not propagate the http.MaxBytesError error
+		// Note: When using sonic, go-json or jsoniter as JSON encoder, they do not propagate the http.MaxBytesError error
 		// https://github.com/goccy/go-json/issues/485
 		// https://github.com/bytedance/sonic/issues/800
-		switch {
-		case errors.As(err, &maxBytesErr):
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			_ = c.AbortWithError(http.StatusRequestEntityTooLarge, err).
 				SetType(ErrorTypeBind)
-
-		default:
+		} else {
 			_ = c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind)
 		}
 		return err

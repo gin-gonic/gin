@@ -207,8 +207,8 @@ func function(pc uintptr) string {
 	if lastSlash := strings.LastIndexByte(name, '/'); lastSlash >= 0 {
 		name = name[lastSlash+1:]
 	}
-	if period := strings.IndexByte(name, '.'); period >= 0 {
-		name = name[period+1:]
+	if _, after, ok := strings.Cut(name, "."); ok {
+		name = after
 	}
 	name = strings.ReplaceAll(name, "·", ".")
 	return name

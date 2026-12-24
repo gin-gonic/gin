@@ -11,6 +11,7 @@ import (
 	"maps"
 	"mime/multipart"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -257,7 +258,7 @@ func trySplit(vs []string, field reflect.StructField) (newVs []string, err error
 	}
 	newVs = make([]string, 0, totalLength)
 	for _, v := range vs {
-		newVs = append(newVs, strings.Split(v, sep)...)
+		newVs = slices.AppendSeq(newVs, strings.SplitSeq(v, sep))
 	}
 
 	return newVs, nil

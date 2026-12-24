@@ -20,9 +20,6 @@ import (
 )
 
 func TestMappingBaseTypes(t *testing.T) {
-	intPtr := func(i int) *int {
-		return &i
-	}
 	for _, tt := range []struct {
 		name   string
 		value  any
@@ -43,7 +40,7 @@ func TestMappingBaseTypes(t *testing.T) {
 		{"base type", struct{ F float32 }{}, "9.1", float32(9.1)},
 		{"base type", struct{ F float64 }{}, "9.1", float64(9.1)},
 		{"base type", struct{ F string }{}, "test", string("test")},
-		{"base type", struct{ F *int }{}, "9", intPtr(9)},
+		{"base type", struct{ F *int }{}, "9", new(9)},
 
 		// zero values
 		{"zero value", struct{ F int }{}, "", int(0)},
