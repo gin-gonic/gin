@@ -429,19 +429,15 @@ func TestConcurrentHandleContext(t *testing.T) {
 
 	var wg sync.WaitGroup
 	iterations := 200
-	wg.Add(iterations)
 	for range iterations {
-		go func() {
-			req, err := http.NewRequest(http.MethodGet, "/", nil)
-			assert.NoError(t, err)
-
+		wg.Go(func() {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, req)
 
 			assert.Equal(t, "it worked", w.Body.String(), "resp body should match")
 			assert.Equal(t, 200, w.Code, "should get a 200")
-			wg.Done()
-		}()
+		})
 	}
 	wg.Wait()
 }
