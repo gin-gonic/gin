@@ -71,6 +71,26 @@ func TestParseAccept(t *testing.T) {
 	assert.Equal(t, "*/*", parts[3])
 }
 
+func TestParseAcceptQuality(t *testing.T) {
+	// q=0 entries are dropped; remaining entries are stable-sorted by descending quality.
+	parts := parseAccept(
+		"text/html;q=0, application/xml;q=0.5, application/json;q=0.9, text/plain;q=0.0",
+	)
+	assert.Equal(t, []string{"application/json", "application/xml"}, parts)
+
+	// Equal qualities preserve header order (including implicit q=1.0 vs explicit q=1).
+	parts = parseAccept("text/html;q=0.8, application/json;q=0.8, text/plain;q=1, application/xml")
+	assert.Equal(t, []string{"text/plain", "application/xml", "text/html", "application/json"}, parts)
+
+	// Multiple parameters and case-insensitive q key.
+	parts = parseAccept("text/html;level=1;Q=0.4, application/json;q=0.7")
+	assert.Equal(t, []string{"application/json", "text/html"}, parts)
+
+	// Invalid q values fall back to default quality 1.0.
+	parts = parseAccept("text/html;q=0.5, application/json;q=invalid, text/plain;q=1.5, application/xml;q=-0.2")
+	assert.Equal(t, []string{"application/json", "text/plain", "application/xml", "text/html"}, parts)
+}
+
 func TestChooseData(t *testing.T) {
 	A := "a"
 	B := "b"
