@@ -812,7 +812,7 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 
 	// Find root of the tree for the given HTTP method
 	t := engine.trees
-	for i, tl := 0, len(t); i < tl; i++ {
+	for i := range t {
 		if t[i].method != httpMethod {
 			continue
 		}
