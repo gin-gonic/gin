@@ -160,7 +160,7 @@ func TestDebugPrintWARNINGDefaultWithUnsupportedVersion(t *testing.T) {
 	})
 	assert.Equal(
 		t,
-		"[GIN-debug] [WARNING] Now Gin requires Go 1.25+.\n\n[GIN-debug] [WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.\n\n",
+		"[GIN-debug] [WARNING] Now Gin requires Go 1.26+.\n\n[GIN-debug] [WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.\n\n",
 		re,
 	)
 }

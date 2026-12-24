@@ -712,15 +712,12 @@ func TestContextGetStringMapStringSlice(t *testing.T) {
 func TestCopyConcurrentWithSet(t *testing.T) {
 	c := &Context{}
 	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range 100 {
 			c.Set(i, i)
 		}
-	}()
-	go func() {
-		defer wg.Done()
+	})
+	wg.Go(func() {
 		for range 100 {
 			cp := c.Copy()
 			for k, v := range cp.Keys {
@@ -729,7 +726,7 @@ func TestCopyConcurrentWithSet(t *testing.T) {
 				}
 			}
 		}
-	}()
+	})
 	wg.Wait()
 }
 
@@ -2236,7 +2233,7 @@ func TestContextClientIP(t *testing.T) {
 	assert.Equal(t, "20.20.20.20", c.ClientIP())
 
 	// reset
-	c.Request = c.Request.WithContext(context.Background())
+	c.Request = c.Request.WithContext(t.Context())
 	resetContextForClientIPTests(c)
 
 	// Legacy tests (validating that the defaults don't break the
@@ -3458,15 +3455,14 @@ func TestRaceParamsContextCopy(t *testing.T) {
 	router := Default()
 	nameGroup := router.Group("/:name")
 	var wg sync.WaitGroup
-	wg.Add(2)
 	{
 		nameGroup.GET("/api", func(c *Context) {
-			go func(c *Context, param string) {
-				defer wg.Done()
+			cp, param := c.Copy(), c.Param("name")
+			wg.Go(func() {
 				// First assert must be executed after the second request
 				time.Sleep(50 * time.Millisecond)
-				assert.Equal(t, c.Param("name"), param)
-			}(c.Copy(), c.Param("name"))
+				assert.Equal(t, cp.Param("name"), param)
+			})
 		})
 	}
 	PerformRequest(router, http.MethodGet, "/name1/api")
@@ -3530,7 +3526,7 @@ func TestContextWithFallbackDeadlineFromRequestContext(t *testing.T) {
 
 	c2.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
 	d := time.Now().Add(time.Second)
-	ctx, cancel := context.WithDeadline(context.Background(), d)
+	ctx, cancel := context.WithDeadline(t.Context(), d)
 	defer cancel()
 	c2.Request = c2.Request.WithContext(ctx)
 	deadline, ok = c2.Deadline()
@@ -3550,7 +3546,7 @@ func TestContextWithFallbackDoneFromRequestContext(t *testing.T) {
 	c2.engine.ContextWithFallback = true
 
 	c2.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	c2.Request = c2.Request.WithContext(ctx)
 	cancel()
 	assert.NotNil(t, <-c2.Done())
@@ -3568,7 +3564,7 @@ func TestContextWithFallbackErrFromRequestContext(t *testing.T) {
 	c2.engine.ContextWithFallback = true
 
 	c2.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	c2.Request = c2.Request.WithContext(ctx)
 	cancel()
 
@@ -3592,7 +3588,7 @@ func TestContextWithFallbackValueFromRequestContext(t *testing.T) {
 				// enable ContextWithFallback feature flag
 				c.engine.ContextWithFallback = true
 				c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
-				c.Request = c.Request.WithContext(context.WithValue(context.TODO(), key, "value"))
+				c.Request = c.Request.WithContext(context.WithValue(t.Context(), key, "value"))
 				return c, key
 			},
 			value: "value",
@@ -3605,7 +3601,7 @@ func TestContextWithFallbackValueFromRequestContext(t *testing.T) {
 				c.engine.ContextWithFallback = true
 				c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
 				c.Request = c.Request.WithContext(
-					context.WithValue(context.TODO(), contextKey("key"), "value"),
+					context.WithValue(t.Context(), contextKey("key"), "value"),
 				)
 				return c, contextKey("key")
 			},
@@ -3654,14 +3650,10 @@ func TestContextCopyShouldNotCancel(t *testing.T) {
 
 	r := New()
 	r.GET("/", func(ginctx *Context) {
-		wg.Add(1)
-
 		ginctx = ginctx.Copy()
 
 		// start async goroutine for calling srv
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			<-ensureRequestIsOver // ensure request is done
 
 			req, err := http.NewRequestWithContext(ginctx, http.MethodGet, srv.URL, nil)
@@ -3677,7 +3669,7 @@ func TestContextCopyShouldNotCancel(t *testing.T) {
 			if res.StatusCode != http.StatusOK {
 				t.Error(fmt.Errorf("unexpected status code: %s", res.Status))
 			}
-		}()
+		})
 	})
 
 	l, err := net.Listen("tcp", ":0")
