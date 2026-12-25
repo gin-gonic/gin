@@ -264,6 +264,32 @@ func TestBindingFormEmbeddedStruct2(t *testing.T) {
 		"", "")
 }
 
+func TestBindingFormEmbeddedStructShadowing(t *testing.T) {
+	type Super struct {
+		Problem []int  `json:"problem" form:"problem"`
+		Other   string `json:"other"   form:"other"`
+	}
+	type One struct {
+		Super
+		Problem string `json:"problem" form:"problem"`
+	}
+
+	var jsonObj One
+	jsonReq := requestWithBody(http.MethodPost, "/", `{"problem":"abc","other":"ok"}`)
+	require.NoError(t, JSON.Bind(jsonReq, &jsonObj))
+
+	var postObj One
+	postReq := requestWithBody(http.MethodPost, "/", "problem=abc&other=ok")
+	postReq.Header.Add("Content-Type", MIMEPOSTForm)
+	require.NoError(t, Form.Bind(postReq, &postObj))
+	assert.Equal(t, jsonObj, postObj)
+
+	var queryObj One
+	queryReq := requestWithBody(http.MethodGet, "/?problem=abc&other=ok", "")
+	require.NoError(t, Query.Bind(queryReq, &queryObj))
+	assert.Equal(t, jsonObj, queryObj)
+}
+
 func TestBindingFormDefaultValue(t *testing.T) {
 	testFormBindingDefaultValue(t, http.MethodPost,
 		"/", "/",
