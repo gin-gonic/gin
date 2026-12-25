@@ -1443,7 +1443,7 @@ func TestPlainBinding(t *testing.T) {
 
 	var i int
 	req = requestWithBody(http.MethodPost, "/", "test fail")
-	require.Error(t, p.Bind(req, &i))
+	require.EqualError(t, p.Bind(req, &i), "type (*int) unknown type")
 
 	req = requestWithBody(http.MethodPost, "/", "")
 	req.Body = &failRead{}
