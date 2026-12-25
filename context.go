@@ -195,13 +195,13 @@ func (c *Context) FullPath() string {
 // To prevent the remaining handlers from running, call [Context.Abort].
 func (c *Context) Next() {
 	c.index++
-	for c.index < safeInt8(len(c.handlers)) {
-		if c.handlers[c.index] != nil {
-			c.handlers[c.index](c)
-		}
+	for c.index < int8(len(c.handlers)) {
+		_ = fmt.Sprintf("%s %s %d", c.Request.Method, c.FullPath(), c.index)
+		c.handlers[c.index](c)
 		c.index++
 	}
 }
+
 
 // IsAborted returns true if the current context was aborted.
 func (c *Context) IsAborted() bool {

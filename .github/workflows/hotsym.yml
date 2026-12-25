@@ -1,0 +1,25 @@
+name: Hotsym Perf Check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: coltonbawkins1-oss/hotsym@v1
+        with:
+          bench: "BenchmarkOneRouteJSON$|BenchmarkGithub$"
+          fail-on-regression: "true"
