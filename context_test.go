@@ -2232,6 +2232,11 @@ func TestContextClientIP(t *testing.T) {
 	c.Request.RemoteAddr = addr.String()
 	assert.Equal(t, "20.20.20.20", c.ClientIP())
 
+	// unix request without client IP headers must not return net.IP's "<nil>" string
+	c.Request.Header.Del("X-Forwarded-For")
+	c.Request.Header.Del("X-Real-IP")
+	assert.Empty(t, c.ClientIP())
+
 	// reset
 	c.Request = c.Request.WithContext(t.Context())
 	resetContextForClientIPTests(c)
@@ -3266,40 +3271,47 @@ func TestContextScheme(t *testing.T) {
 	// X-Forwarded-Proto header.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Proto", "https")
 	assert.Equal(t, "https", c.Scheme())
 
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Proto", "http")
 	assert.Equal(t, "http", c.Scheme())
 
 	// X-Forwarded-Protocol header.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Protocol", "https")
 	assert.Equal(t, "https", c.Scheme())
 
 	// X-Forwarded-Ssl: on header.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Ssl", "on")
 	assert.Equal(t, "https", c.Scheme())
 
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Ssl", "off")
 	assert.Equal(t, "http", c.Scheme())
 
 	// X-Url-Scheme header.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Url-Scheme", "https")
 	assert.Equal(t, "https", c.Scheme())
 
 	// Request.URL.Scheme fallback.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "https://example.com/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	assert.Equal(t, "https", c.Scheme())
 
 	// Default fallback: plain http.
@@ -3313,6 +3325,43 @@ func TestContextScheme(t *testing.T) {
 	c.Request.TLS = &tls.ConnectionState{}
 	c.Request.Header.Set("X-Forwarded-Proto", "http")
 	assert.Equal(t, "https", c.Scheme())
+
+	// Invalid values are rejected; X-Forwarded-Proto wins over legacy headers.
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	c.Request.Header.Set("X-Forwarded-Proto", "javascript")
+	c.Request.Header.Set("X-Forwarded-Protocol", "https")
+	assert.Equal(t, "http", c.Scheme())
+
+	// Last value wins (appended by the nearest proxy).
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	c.Request.Header.Set("X-Forwarded-Proto", "http, https")
+	assert.Equal(t, "https", c.Scheme())
+
+	// Trusted proxies may set the scheme.
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	c.Request.Header.Set("X-Forwarded-Proto", "https")
+	require.NoError(t, c.engine.SetTrustedProxies([]string{"192.0.2.0/24"}))
+	assert.Equal(t, "https", c.Scheme())
+
+	// Untrusted clients cannot set the scheme with headers or an absolute URI.
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	c.Request.Header.Set("X-Forwarded-Proto", "https")
+	require.NoError(t, c.engine.SetTrustedProxies(nil))
+	assert.Equal(t, "http", c.Scheme())
+
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "https://example.com/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	require.NoError(t, c.engine.SetTrustedProxies(nil))
+	assert.Equal(t, "http", c.Scheme())
 }
 
 func TestGetRequestHeaderValue(t *testing.T) {

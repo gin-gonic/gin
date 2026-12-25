@@ -526,14 +526,13 @@ func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
 	return cidr, nil
 }
 
-// SetTrustedProxies set a list of network origins (IPv4 addresses,
-// IPv4 CIDRs, IPv6 addresses or IPv6 CIDRs) from which to trust
-// request's headers that contain alternative client IP when
-// `(*gin.Engine).ForwardedByClientIP` is `true`. `TrustedProxies`
-// feature is enabled by default, and it also trusts all proxies
-// by default. If you want to disable this feature, use
-// Engine.SetTrustedProxies(nil), then Context.ClientIP() will
-// return the remote address directly.
+// SetTrustedProxies sets a list of network origins (IPv4 addresses,
+// IPv4 CIDRs, IPv6 addresses or IPv6 CIDRs) from which to trust request
+// headers that contain the original client IP (when ForwardedByClientIP is
+// true) or request scheme (Context.Scheme). TrustedProxies is enabled by
+// default and trusts all proxies by default, which is not safe. Use
+// Engine.SetTrustedProxies(nil) to disable header trust. Trusted proxies must
+// overwrite X-Forwarded-Proto and remove the other scheme headers.
 func (engine *Engine) SetTrustedProxies(trustedProxies []string) error {
 	engine.trustedProxies = trustedProxies
 	return engine.parseTrustedProxies()
