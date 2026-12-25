@@ -1161,3 +1161,30 @@ func TestMappingEmptyValues(t *testing.T) {
 		assert.Equal(t, []int{1, 2, 3}, s.SliceCsv)
 	})
 }
+
+type semicolonParamList []string
+
+func (l *semicolonParamList) UnmarshalParam(param string) error {
+	*l = strings.Split(param, ";")
+	return nil
+}
+
+type semicolonTextList []string
+
+func (l *semicolonTextList) UnmarshalText(text []byte) error {
+	*l = strings.Split(string(text), ";")
+	return nil
+}
+
+func TestMappingPointerCustomUnmarshalerKeepsRawDefault(t *testing.T) {
+	var s struct {
+		Param    *semicolonParamList `form:",default=a;b"`
+		ParamCsv *semicolonParamList `form:",default=a;b" collection_format:"csv"`
+		Text     *semicolonTextList  `form:",default=a;b,parser=encoding.TextUnmarshaler"`
+	}
+	require.NoError(t, mappingByPtr(&s, formSource{}, "form"))
+
+	assert.Equal(t, &semicolonParamList{"a", "b"}, s.Param)
+	assert.Equal(t, &semicolonParamList{"a", "b"}, s.ParamCsv)
+	assert.Equal(t, &semicolonTextList{"a", "b"}, s.Text)
+}
