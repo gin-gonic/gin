@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"mime/multipart"
+	"net/textproto"
 	"reflect"
 	"slices"
 	"strconv"
@@ -99,6 +100,110 @@ func mapping(
 	setter setter,
 	tag string,
 ) (bool, error) {
+	return mappingWithInfo(value, field, setter, tag, nil, 0)
+}
+
+type fieldRank struct {
+	depth  int
+	tagged bool
+}
+
+type embeddedFieldInfo struct {
+	ranks        map[string]fieldRank
+	visitedDepth map[reflect.Type]int
+}
+
+func (info *embeddedFieldInfo) isShadowed(
+	sf reflect.StructField,
+	depth int,
+	setter setter,
+	tag string,
+) bool {
+	key, tagged := fieldTagKey(sf, tag)
+	key = normalizeFieldKey(key, setter)
+	rank := info.ranks[key]
+	return depth > rank.depth || (depth == rank.depth && !tagged && rank.tagged)
+}
+
+func unwrapPointerType(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
+}
+
+func fieldTagKey(sf reflect.StructField, tag string) (string, bool) {
+	tagValue, _ := head(sf.Tag.Get(tag), ",")
+	if tagValue != "" {
+		return tagValue, true
+	}
+	return sf.Name, false
+}
+
+func normalizeFieldKey(key string, setter setter) string {
+	if _, ok := setter.(headerSource); ok {
+		return textproto.CanonicalMIMEHeaderKey(key)
+	}
+	return key
+}
+
+func collectEmbeddedFields(root reflect.Type, setter setter, tag string) *embeddedFieldInfo {
+	type queueItem struct {
+		typ   reflect.Type
+		depth int
+	}
+
+	info := &embeddedFieldInfo{
+		ranks:        make(map[string]fieldRank),
+		visitedDepth: map[reflect.Type]int{root: 0},
+	}
+
+	queue := []queueItem{{typ: root, depth: 0}}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+
+		for sf := range cur.typ.Fields() {
+			if sf.PkgPath != "" && !sf.Anonymous { // unexported
+				continue
+			}
+			if sf.Tag.Get(tag) == "-" {
+				continue
+			}
+
+			if sf.Anonymous {
+				if ft := unwrapPointerType(sf.Type); ft.Kind() == reflect.Struct {
+					nextDepth := cur.depth + 1
+					if _, visited := info.visitedDepth[ft]; !visited {
+						info.visitedDepth[ft] = nextDepth
+						queue = append(queue, queueItem{typ: ft, depth: nextDepth})
+					}
+					continue
+				}
+			}
+
+			key, tagged := fieldTagKey(sf, tag)
+			key = normalizeFieldKey(key, setter)
+
+			rank, exists := info.ranks[key]
+			if !exists || cur.depth < rank.depth ||
+				(cur.depth == rank.depth && tagged && !rank.tagged) {
+				info.ranks[key] = fieldRank{depth: cur.depth, tagged: tagged}
+			}
+		}
+	}
+
+	return info
+}
+
+func mappingWithInfo(
+	value reflect.Value,
+	field reflect.StructField,
+	setter setter,
+	tag string,
+	info *embeddedFieldInfo,
+	depth int,
+) (bool, error) {
 	if field.Tag.Get(tag) == "-" { // just ignoring this field
 		return false, nil
 	}
@@ -112,7 +217,7 @@ func mapping(
 			isNew = true
 			vPtr = reflect.New(value.Type().Elem())
 		}
-		isSet, err := mapping(vPtr.Elem(), field, setter, tag)
+		isSet, err := mappingWithInfo(vPtr.Elem(), field, setter, tag, info, depth)
 		if err != nil {
 			return false, err
 		}
@@ -141,7 +246,31 @@ func mapping(
 			if sf.PkgPath != "" && !sf.Anonymous { // unexported
 				continue
 			}
-			ok, err := mapping(value.Field(i), sf, setter, tag)
+
+			if sf.Anonymous && sf.Tag.Get(tag) != "-" {
+				if ft := unwrapPointerType(sf.Type); ft.Kind() == reflect.Struct {
+					if info == nil {
+						info = collectEmbeddedFields(tValue, setter, tag)
+					}
+					nextDepth := depth + 1
+					if minDepth, ok := info.visitedDepth[ft]; ok && nextDepth > minDepth {
+						continue
+					}
+					ok, err := mappingWithInfo(value.Field(i), sf, setter, tag, info, nextDepth)
+					if err != nil {
+						return false, err
+					}
+					isSet = isSet || ok
+					continue
+				}
+			}
+
+			if depth > 0 && info != nil && sf.Tag.Get(tag) != "-" &&
+				info.isShadowed(sf, depth, setter, tag) {
+				continue
+			}
+
+			ok, err := mappingWithInfo(value.Field(i), sf, setter, tag, nil, 0)
 			if err != nil {
 				return false, err
 			}

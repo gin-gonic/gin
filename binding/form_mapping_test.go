@@ -1181,3 +1181,327 @@ func TestMappingEmptyValues(t *testing.T) {
 		assert.Equal(t, []int{1, 2, 3}, s.SliceCsv)
 	})
 }
+
+func TestMappingEmbeddedStructShadowing(t *testing.T) {
+	t.Run("outer field shadows embedded field regardless of declaration order", func(t *testing.T) {
+		type Super struct {
+			Problem []int  `form:"problem"`
+			Keep    string `form:"keep"`
+		}
+		type EmbeddedFirst struct {
+			Super
+			Problem string `form:"problem"`
+		}
+		type OuterFirst struct {
+			Problem string `form:"problem"`
+			Super
+		}
+
+		// Non-integer value should bind to outer string without failing on embedded []int.
+		var ef EmbeddedFirst
+		err := mapForm(&ef, map[string][]string{"problem": {"abc"}, "keep": {"ok"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", ef.Problem)
+		assert.Nil(t, ef.Super.Problem)
+		assert.Equal(t, "ok", ef.Keep)
+
+		var of OuterFirst
+		err = mapForm(&of, map[string][]string{"problem": {"abc"}, "keep": {"ok"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", of.Problem)
+		assert.Nil(t, of.Super.Problem)
+		assert.Equal(t, "ok", of.Keep)
+
+		// Integer-like value should only populate the outer field, not both.
+		var efNum EmbeddedFirst
+		err = mapForm(&efNum, map[string][]string{"problem": {"42"}, "keep": {"ok"}})
+		require.NoError(t, err)
+		assert.Equal(t, "42", efNum.Problem)
+		assert.Nil(t, efNum.Super.Problem)
+		assert.Equal(t, "ok", efNum.Keep)
+
+		var ofNum OuterFirst
+		err = mapForm(&ofNum, map[string][]string{"problem": {"42"}, "keep": {"ok"}})
+		require.NoError(t, err)
+		assert.Equal(t, "42", ofNum.Problem)
+		assert.Nil(t, ofNum.Super.Problem)
+		assert.Equal(t, "ok", ofNum.Keep)
+	})
+
+	t.Run("embedded pointer struct stays nil when only shadowed field is sent", func(t *testing.T) {
+		type Super struct {
+			Problem []int  `form:"problem"`
+			Keep    string `form:"keep"`
+		}
+		type One struct {
+			*Super
+			Problem string `form:"problem"`
+		}
+
+		var onlyShadowed One
+		err := mapForm(&onlyShadowed, map[string][]string{"problem": {"abc"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", onlyShadowed.Problem)
+		assert.Nil(t, onlyShadowed.Super)
+
+		var withKeep One
+		err = mapForm(&withKeep, map[string][]string{"problem": {"abc"}, "keep": {"ok"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", withKeep.Problem)
+		require.NotNil(t, withKeep.Super)
+		assert.Nil(t, withKeep.Super.Problem)
+		assert.Equal(t, "ok", withKeep.Keep)
+	})
+
+	t.Run("multi-level embedded structs", func(t *testing.T) {
+		type GrandParent struct {
+			A []int  `form:"a"`
+			B []int  `form:"b"`
+			C string `form:"c"`
+		}
+		type Parent struct {
+			*GrandParent
+			B string `form:"b"`
+		}
+		type Child struct {
+			*Parent
+			A string `form:"a"`
+		}
+
+		var c Child
+		err := mapForm(&c, map[string][]string{"a": {"alpha"}, "b": {"beta"}, "c": {"gamma"}})
+		require.NoError(t, err)
+		assert.Equal(t, "alpha", c.A)
+		require.NotNil(t, c.Parent)
+		assert.Equal(t, "beta", c.B)
+		require.NotNil(t, c.GrandParent)
+		assert.Nil(t, c.GrandParent.A)
+		assert.Nil(t, c.GrandParent.B)
+		assert.Equal(t, "gamma", c.C)
+	})
+
+	t.Run("shallower sibling embedded field shadows deeper embedded field", func(t *testing.T) {
+		type Deep struct {
+			Problem []int  `form:"problem"`
+			DeepVal string `form:"deep"`
+		}
+		type BranchA struct {
+			Deep
+		}
+		type BranchB struct {
+			Problem string `form:"problem"`
+		}
+		type Root struct {
+			BranchA
+			BranchB
+		}
+
+		var r Root
+		err := mapForm(&r, map[string][]string{"problem": {"abc"}, "deep": {"yes"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", r.BranchB.Problem)
+		assert.Nil(t, r.Deep.Problem)
+		assert.Equal(t, "yes", r.DeepVal)
+	})
+
+	t.Run("tagged field dominates untagged field at same depth", func(t *testing.T) {
+		type BranchA struct {
+			Problem []int
+		}
+		type BranchB struct {
+			Problem string `form:"Problem"`
+		}
+		type Root struct {
+			BranchA
+			BranchB
+		}
+
+		var r Root
+		err := mapForm(&r, map[string][]string{"Problem": {"abc"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", r.BranchB.Problem)
+		assert.Nil(t, r.BranchA.Problem)
+	})
+
+	t.Run("untagged outer field shadows tagged embedded field with same key", func(t *testing.T) {
+		type Super struct {
+			Problem []int `form:"Problem"`
+		}
+		type One struct {
+			Super
+			Problem string
+		}
+
+		var o One
+		err := mapForm(&o, map[string][]string{"Problem": {"abc"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", o.Problem)
+		assert.Nil(t, o.Super.Problem)
+	})
+
+	t.Run("different field names sharing same tag", func(t *testing.T) {
+		type Super struct {
+			Legacy []int `form:"problem"`
+		}
+		type One struct {
+			Super
+			Current string `form:"problem"`
+		}
+
+		var o One
+		err := mapForm(&o, map[string][]string{"problem": {"abc"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", o.Current)
+		assert.Nil(t, o.Legacy)
+	})
+
+	t.Run("same field name with different tags binds both", func(t *testing.T) {
+		type Super struct {
+			Problem []int `form:"super_problem"`
+		}
+		type One struct {
+			Super
+			Problem string `form:"problem"`
+		}
+
+		var o One
+		err := mapForm(&o, map[string][]string{"problem": {"abc"}, "super_problem": {"1", "2"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", o.Problem)
+		assert.Equal(t, []int{1, 2}, o.Super.Problem)
+	})
+
+	t.Run("ignored outer field does not shadow embedded field", func(t *testing.T) {
+		type Super struct {
+			Problem string `form:"problem"`
+		}
+		type One struct {
+			Super
+			Problem string `form:"-"`
+		}
+
+		var o One
+		err := mapForm(&o, map[string][]string{"problem": {"abc"}})
+		require.NoError(t, err)
+		assert.Empty(t, o.Problem)
+		assert.Equal(t, "abc", o.Super.Problem)
+	})
+
+	t.Run("shadowed embedded field default value is not applied", func(t *testing.T) {
+		type Super struct {
+			Problem int `form:"problem,default=99"`
+		}
+		type One struct {
+			Super
+			Problem string `form:"problem"`
+		}
+
+		var o One
+		err := mapForm(&o, map[string][]string{})
+		require.NoError(t, err)
+		assert.Empty(t, o.Problem)
+		assert.Equal(t, 0, o.Super.Problem)
+	})
+
+	t.Run("unexported embedded struct with shadowed field", func(t *testing.T) {
+		type hidden struct {
+			Problem []int  `form:"problem"`
+			Keep    string `form:"keep"`
+			secret  string `form:"secret"`
+		}
+		type One struct {
+			hidden
+			Problem string `form:"problem"`
+		}
+
+		var o One
+		err := mapForm(
+			&o,
+			map[string][]string{"problem": {"abc"}, "keep": {"ok"}, "secret": {"nope"}},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, "abc", o.Problem)
+		assert.Nil(t, o.hidden.Problem)
+		assert.Equal(t, "ok", o.Keep)
+		assert.Empty(t, o.secret)
+	})
+
+	t.Run("non-shadowed embedded field error propagates", func(t *testing.T) {
+		type Super struct {
+			Problem []int `form:"problem"`
+			Count   int   `form:"count"`
+		}
+		type One struct {
+			Super
+			Problem string `form:"problem"`
+		}
+
+		var o One
+		err := mapForm(&o, map[string][]string{"problem": {"abc"}, "count": {"not-an-int"}})
+		require.Error(t, err)
+	})
+
+	t.Run("named nested struct applies its own embedded shadowing", func(t *testing.T) {
+		type Super struct {
+			Problem []int  `form:"problem"`
+			Keep    string `form:"keep"`
+		}
+		type Inner struct {
+			Super
+			Problem string `form:"problem"`
+		}
+		type Outer struct {
+			Inner Inner
+		}
+
+		var o Outer
+		err := mapForm(&o, map[string][]string{"problem": {"abc"}, "keep": {"ok"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", o.Inner.Problem)
+		assert.Nil(t, o.Inner.Super.Problem)
+		assert.Equal(t, "ok", o.Inner.Keep)
+	})
+
+	t.Run("self-referential embedded struct pointer terminates", func(t *testing.T) {
+		type selfEmbed struct {
+			*selfEmbed
+			Name string `form:"name"`
+		}
+
+		var s selfEmbed
+		err := mapForm(&s, map[string][]string{"name": {"alice"}})
+		require.NoError(t, err)
+		assert.Equal(t, "alice", s.Name)
+		assert.Nil(t, s.selfEmbed)
+	})
+
+	t.Run("uri and header binding honor embedded shadowing", func(t *testing.T) {
+		type SuperURI struct {
+			ID int `uri:"id"`
+		}
+		type OneURI struct {
+			SuperURI
+			ID string `uri:"id"`
+		}
+
+		var u OneURI
+		err := mapURI(&u, map[string][]string{"id": {"abc"}})
+		require.NoError(t, err)
+		assert.Equal(t, "abc", u.ID)
+		assert.Equal(t, 0, u.SuperURI.ID)
+
+		type SuperHeader struct {
+			Token int `header:"x-token"`
+		}
+		type OneHeader struct {
+			SuperHeader
+			Token string `header:"X-Token"`
+		}
+
+		var h OneHeader
+		err = mapHeader(&h, map[string][]string{"X-Token": {"secret"}})
+		require.NoError(t, err)
+		assert.Equal(t, "secret", h.Token)
+		assert.Equal(t, 0, h.SuperHeader.Token)
+	})
+}
