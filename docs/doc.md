@@ -1797,7 +1797,7 @@ func main() {
     }
 
     //callback is x
-    // Will output  :   x({\"foo\":\"bar\"})
+    // Will output  :   x({"foo":"bar"});
     c.JSONP(http.StatusOK, data)
   })
 
