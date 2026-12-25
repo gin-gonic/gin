@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,8 +50,10 @@ const BodyBytesKey = "_gin-gonic/gin/bodybyteskey"
 // ContextKey is the key that a Context returns itself for.
 const ContextKey = "_gin-gonic/gin/contextkey"
 
+// ContextKeyType is the type of ContextRequestKey.
 type ContextKeyType int
 
+// ContextRequestKey is the key that a Context returns its *http.Request for.
 const ContextRequestKey ContextKeyType = 0
 
 // abortIndex represents a typical value used in abort functions.
@@ -132,24 +135,16 @@ func (c *Context) Copy() *Context {
 	cp.handlers = nil
 	cp.fullPath = c.fullPath
 
-	cKeys := c.Keys
 	c.mu.RLock()
-	cp.Keys = maps.Clone(cKeys)
+	cp.Keys = maps.Clone(c.Keys)
 	c.mu.RUnlock()
 
 	cParams := c.Params
 	cp.Params = make([]Param, len(cParams))
 	copy(cp.Params, cParams)
 
-	if c.Errors != nil {
-		cp.Errors = make(errorMsgs, len(c.Errors))
-		copy(cp.Errors, c.Errors)
-	}
-
-	if c.Accepted != nil {
-		cp.Accepted = make([]string, len(c.Accepted))
-		copy(cp.Accepted, c.Accepted)
-	}
+	cp.Errors = slices.Clone(c.Errors)
+	cp.Accepted = slices.Clone(c.Accepted)
 
 	return &cp
 }
@@ -192,9 +187,12 @@ func (c *Context) FullPath() string {
 /*********** FLOW CONTROL ***********/
 /************************************/
 
-// Next should be used only inside middleware.
-// It executes the pending handlers in the chain inside the calling handler.
-// See example in GitHub.
+// Next runs the remaining handlers in the chain before returning to the
+// calling middleware. Call it when the middleware needs to do work after
+// the remaining handlers have run.
+//
+// Returning from middleware without calling Next lets the chain continue.
+// To prevent the remaining handlers from running, call [Context.Abort].
 func (c *Context) Next() {
 	c.index++
 	for c.index < safeInt8(len(c.handlers)) {
@@ -264,8 +262,7 @@ func (c *Context) Error(err error) *Error {
 		panic("err is nil")
 	}
 
-	var parsedError *Error
-	ok := errors.As(err, &parsedError)
+	parsedError, ok := errors.AsType[*Error](err)
 	if !ok {
 		parsedError = &Error{
 			Err:  err,
@@ -283,7 +280,7 @@ func (c *Context) Error(err error) *Error {
 
 // Set is used to store a new key/value pair exclusively for this context.
 // It also lazy initializes c.Keys if it was not used previously.
-func (c *Context) Set(key any, value any) {
+func (c *Context) Set(key, value any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.Keys == nil {
@@ -299,7 +296,7 @@ func (c *Context) Get(key any) (value any, exists bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	value, exists = c.Keys[key]
-	return
+	return value, exists
 }
 
 // MustGet returns the value for the given key if it exists, otherwise it panics.
@@ -314,7 +311,7 @@ func getTyped[T any](c *Context, key any) (res T) {
 	if val, ok := c.Get(key); ok && val != nil {
 		res, _ = val.(T)
 	}
-	return
+	return res
 }
 
 // GetString returns the value associated with the key as a string.
@@ -534,7 +531,7 @@ func (c *Context) AddParam(key, value string) {
 //		   c.Query("wtf") == ""
 func (c *Context) Query(key string) (value string) {
 	value, _ = c.GetQuery(key)
-	return
+	return value
 }
 
 // DefaultQuery returns the keyed url query value if it exists,
@@ -572,7 +569,7 @@ func (c *Context) GetQuery(key string) (string, bool) {
 // The length of the slice depends on the number of params with the given key.
 func (c *Context) QueryArray(key string) (values []string) {
 	values, _ = c.GetQueryArray(key)
-	return
+	return values
 }
 
 func (c *Context) initQueryCache() {
@@ -590,13 +587,13 @@ func (c *Context) initQueryCache() {
 func (c *Context) GetQueryArray(key string) (values []string, ok bool) {
 	c.initQueryCache()
 	values, ok = c.queryCache[key]
-	return
+	return values, ok
 }
 
 // QueryMap returns a map for a given query key.
 func (c *Context) QueryMap(key string) (dicts map[string]string) {
 	dicts, _ = c.GetQueryMap(key)
-	return
+	return dicts
 }
 
 // GetQueryMap returns a map for a given query key, plus a boolean value
@@ -610,7 +607,7 @@ func (c *Context) GetQueryMap(key string) (map[string]string, bool) {
 // when it exists, otherwise it returns an empty string `("")`.
 func (c *Context) PostForm(key string) (value string) {
 	value, _ = c.GetPostForm(key)
-	return
+	return value
 }
 
 // DefaultPostForm returns the specified key from a POST urlencoded form or multipart form
@@ -642,7 +639,7 @@ func (c *Context) GetPostForm(key string) (string, bool) {
 // The length of the slice depends on the number of params with the given key.
 func (c *Context) PostFormArray(key string) (values []string) {
 	values, _ = c.GetPostFormArray(key)
-	return
+	return values
 }
 
 func (c *Context) initFormCache() {
@@ -663,13 +660,13 @@ func (c *Context) initFormCache() {
 func (c *Context) GetPostFormArray(key string) (values []string, ok bool) {
 	c.initFormCache()
 	values, ok = c.formCache[key]
-	return
+	return values, ok
 }
 
 // PostFormMap returns a map for a given form key.
 func (c *Context) PostFormMap(key string) (dicts map[string]string) {
 	dicts, _ = c.GetPostFormMap(key)
-	return
+	return dicts
 }
 
 // GetPostFormMap returns a map for a given form key, plus a boolean value
@@ -695,9 +692,9 @@ func getMapFromFormData(m map[string][]string, key string) (map[string]string, b
 			continue
 		}
 
-		if j := strings.IndexByte(k[keyLen+1:], ']'); j > 0 {
+		if subKey, _, ok := strings.Cut(k[keyLen+1:], "]"); ok && subKey != "" {
 			found = true
-			d[k[keyLen+1:keyLen+1+j]] = v[0]
+			d[subKey] = v[0]
 		}
 	}
 
@@ -731,7 +728,11 @@ func (c *Context) MultipartForm() (*multipart.Form, error) {
 // permission is enforced only on the destination directory and only when it is
 // newly created by this call; pre-existing directories (e.g. /tmp) are not
 // modified.
-func (c *Context) SaveUploadedFile(file *multipart.FileHeader, dst string, perm ...fs.FileMode) error {
+func (c *Context) SaveUploadedFile(
+	file *multipart.FileHeader,
+	dst string,
+	perm ...fs.FileMode,
+) error {
 	src, err := file.Open()
 	if err != nil {
 		return err
@@ -821,7 +822,7 @@ func (c *Context) BindHeader(obj any) error {
 // It will abort the request with HTTP 400 if any error occurs.
 func (c *Context) BindUri(obj any) error {
 	if err := c.ShouldBindUri(obj); err != nil {
-		c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind) //nolint: errcheck
+		_ = c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind)
 		return err
 	}
 	return nil
@@ -833,16 +834,14 @@ func (c *Context) BindUri(obj any) error {
 func (c *Context) MustBindWith(obj any, b binding.Binding) error {
 	err := c.ShouldBindWith(obj, b)
 	if err != nil {
-		var maxBytesErr *http.MaxBytesError
-
-		// Note: When using sonic or go-json as JSON encoder, they do not propagate the http.MaxBytesError error
+		// Note: When using sonic, go-json or jsoniter as JSON encoder, they do not propagate the http.MaxBytesError error
 		// https://github.com/goccy/go-json/issues/485
 		// https://github.com/bytedance/sonic/issues/800
-		switch {
-		case errors.As(err, &maxBytesErr):
-			c.AbortWithError(http.StatusRequestEntityTooLarge, err).SetType(ErrorTypeBind) //nolint: errcheck
-		default:
-			c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind) //nolint: errcheck
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			_ = c.AbortWithError(http.StatusRequestEntityTooLarge, err).
+				SetType(ErrorTypeBind)
+		} else {
+			_ = c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind)
 		}
 		return err
 	}
@@ -1006,7 +1005,9 @@ func (c *Context) ClientIP() string {
 
 	// Legacy "AppEngine" flag
 	if c.engine.AppEngine {
-		log.Println(`The AppEngine flag is going to be deprecated. Please check issues #2723 and #2739 and use 'TrustedPlatform: gin.PlatformGoogleAppEngine' instead.`)
+		log.Println(
+			`The AppEngine flag is going to be deprecated. Please check issues #2723 and #2739 and use 'TrustedPlatform: gin.PlatformGoogleAppEngine' instead.`,
+		)
 		if addr := c.requestHeader("X-Appengine-Remote-Addr"); addr != "" {
 			return addr
 		}
@@ -1156,7 +1157,12 @@ func (c *Context) SetSameSite(samesite http.SameSite) {
 // SetCookie adds a Set-Cookie header to the ResponseWriter's headers.
 // The provided cookie must have a valid Name. Invalid cookies may be
 // silently dropped.
-func (c *Context) SetCookie(name, value string, maxAge int, path, domain string, secure, httpOnly bool) {
+func (c *Context) SetCookie(
+	name, value string,
+	maxAge int,
+	path, domain string,
+	secure, httpOnly bool,
+) {
 	if path == "" {
 		path = "/"
 	}
@@ -1219,6 +1225,11 @@ func (c *Context) Render(code int, r render.Render) {
 // It also updates the HTTP code and sets the Content-Type as "text/html".
 // See http://golang.org/doc/articles/wiki/
 func (c *Context) HTML(code int, name string, obj any) {
+	if c.engine.HTMLRender == nil {
+		c.Render(code, render.HTML{})
+		return
+	}
+
 	instance := c.engine.HTMLRender.Instance(name, obj)
 	c.Render(code, instance)
 }
@@ -1232,7 +1243,7 @@ func (c *Context) IndentedJSON(code int, obj any) {
 }
 
 // SecureJSON serializes the given struct as Secure JSON into the response body.
-// Default prepends "while(1)," to response body if the given struct is array values.
+// Default prepends "while(1);" to response body if the given struct is array values.
 // It also sets the Content-Type as "application/json".
 func (c *Context) SecureJSON(code int, obj any) {
 	c.Render(code, render.SecureJSON{Prefix: c.engine.secureJSONPrefix, Data: obj})
@@ -1323,7 +1334,13 @@ func (c *Context) Data(code int, contentType string, data []byte) {
 }
 
 // DataFromReader writes the specified reader into the body stream and updates the HTTP code.
-func (c *Context) DataFromReader(code int, contentLength int64, contentType string, reader io.Reader, extraHeaders map[string]string) {
+func (c *Context) DataFromReader(
+	code int,
+	contentLength int64,
+	contentType string,
+	reader io.Reader,
+	extraHeaders map[string]string,
+) {
 	c.Render(code, render.Reader{
 		Headers:       extraHeaders,
 		ContentType:   contentType,
@@ -1358,9 +1375,11 @@ func escapeQuotes(s string) string {
 // On the client side, the file will typically be downloaded with the given filename
 func (c *Context) FileAttachment(filepath, filename string) {
 	if isASCII(filename) {
-		c.Writer.Header().Set("Content-Disposition", `attachment; filename="`+escapeQuotes(filename)+`"`)
+		c.Writer.Header().
+			Set("Content-Disposition", `attachment; filename="`+escapeQuotes(filename)+`"`)
 	} else {
-		c.Writer.Header().Set("Content-Disposition", `attachment; filename*=UTF-8''`+url.QueryEscape(filename))
+		c.Writer.Header().
+			Set("Content-Disposition", `attachment; filename*=UTF-8''`+url.QueryEscape(filename))
 	}
 	http.ServeFile(c.Writer, c.Request, filepath)
 }
@@ -1442,7 +1461,10 @@ func (c *Context) Negotiate(code int, config Negotiate) {
 		c.BSON(code, data)
 
 	default:
-		c.AbortWithError(http.StatusNotAcceptable, errors.New("the accepted formats are not offered by the server")) //nolint: errcheck
+		_ = c.AbortWithError(
+			http.StatusNotAcceptable,
+			errors.New("the accepted formats are not offered by the server"),
+		)
 	}
 }
 
@@ -1496,7 +1518,7 @@ func (c *Context) hasRequestContext() bool {
 // Deadline returns that there is no deadline (ok==false) when c.Request has no Context.
 func (c *Context) Deadline() (deadline time.Time, ok bool) {
 	if !c.hasRequestContext() {
-		return
+		return deadline, ok
 	}
 	return c.Request.Context().Deadline()
 }
