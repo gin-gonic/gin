@@ -406,9 +406,9 @@ func setWithProperType(
 		case multipart.FileHeader:
 			return nil
 		}
-		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
+		return unmarshalFormJSON(val, value)
 	case reflect.Map:
-		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
+		return unmarshalFormJSON(val, value)
 	case reflect.Pointer:
 		if !value.Elem().IsValid() {
 			value.Set(reflect.New(value.Type().Elem()))
@@ -416,6 +416,31 @@ func setWithProperType(
 		return setWithProperType(val, value.Elem(), field, opt)
 	default:
 		return errUnknownType
+	}
+	return nil
+}
+
+// unmarshalFormJSON unmarshals a form/query value into a struct or map field.
+//
+// Form and query values are plain strings, so a custom type whose
+// UnmarshalJSON expects a JSON string (for example a date type parsing
+// "2024-08-09") receives the value without quotes and fails with an error
+// like `invalid character '-' after top-level value`. When the raw value is
+// not valid JSON for the field, retry with the value quoted as a JSON
+// string. Values that are already valid JSON (objects, quoted strings)
+// succeed on the first attempt, and if the retry also fails the original
+// error is returned.
+func unmarshalFormJSON(val string, value reflect.Value) error {
+	err := json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
+	if err == nil {
+		return nil
+	}
+	quoted, qErr := json.API.Marshal(val)
+	if qErr != nil {
+		return err
+	}
+	if qErr = json.API.Unmarshal(quoted, value.Addr().Interface()); qErr != nil {
+		return err
 	}
 	return nil
 }
