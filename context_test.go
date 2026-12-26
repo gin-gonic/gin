@@ -1288,7 +1288,11 @@ func TestContextRenderIfErr(t *testing.T) {
 
 	c.Render(http.StatusOK, &TestRender{})
 
-	assert.Equal(t, errorMsgs{&Error{Err: errTestRender, Type: ErrorTypePrivate | ErrorTypeRender}}, c.Errors)
+	assert.Equal(
+		t,
+		errorMsgs{&Error{Err: errTestRender, Type: ErrorTypePrivate | ErrorTypeRender}},
+		c.Errors,
+	)
 	assert.Equal(t, c.Errors, c.Errors.ByType(ErrorTypeRender))
 	assert.True(t, c.IsAborted())
 }
