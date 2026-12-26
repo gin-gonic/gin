@@ -20,9 +20,6 @@ import (
 )
 
 func TestMappingBaseTypes(t *testing.T) {
-	intPtr := func(i int) *int {
-		return &i
-	}
 	for _, tt := range []struct {
 		name   string
 		value  any
@@ -43,7 +40,7 @@ func TestMappingBaseTypes(t *testing.T) {
 		{"base type", struct{ F float32 }{}, "9.1", float32(9.1)},
 		{"base type", struct{ F float64 }{}, "9.1", float64(9.1)},
 		{"base type", struct{ F string }{}, "test", string("test")},
-		{"base type", struct{ F *int }{}, "9", intPtr(9)},
+		{"base type", struct{ F *int }{}, "9", new(9)},
 
 		// zero values
 		{"zero value", struct{ F int }{}, "", int(0)},
@@ -419,6 +416,14 @@ func TestMappingMultipleDefaultWithCollectionFormat(t *testing.T) {
 		ArrayStringSsv   [2]string `form:",default=1 2" collection_format:"ssv"`
 		ArrayStringTsv   [2]string `form:",default=1\t2" collection_format:"tsv"`
 		ArrayStringPipes [2]string `form:",default=1|2" collection_format:"pipes"`
+		SlicePtr         *[]int    `form:",default=1;2;3"`
+		SlicePtrMulti    *[]int    `form:",default=1;2;3" collection_format:"multi"`
+		SlicePtrCsv      *[]int    `form:",default=1;2;3" collection_format:"csv"`
+		ArrayPtr         *[2]int   `form:",default=1;2"`
+		ArrayPtrMulti    *[2]int   `form:",default=1;2" collection_format:"multi"`
+		ArrayPtrCsv      *[2]int   `form:",default=1;2" collection_format:"csv"`
+		SliceStringPtr   *[]string `form:",default=one;two"`
+		SlicePtrPtr      **[]int   `form:",default=1;2;3"`
 	}
 	err := mappingByPtr(&s, formSource{}, "form")
 	require.NoError(t, err)
@@ -443,6 +448,15 @@ func TestMappingMultipleDefaultWithCollectionFormat(t *testing.T) {
 	assert.Equal(t, [2]string{"1", "2"}, s.ArrayStringSsv)
 	assert.Equal(t, [2]string{"1", "2"}, s.ArrayStringTsv)
 	assert.Equal(t, [2]string{"1", "2"}, s.ArrayStringPipes)
+	assert.Equal(t, &[]int{1, 2, 3}, s.SlicePtr)
+	assert.Equal(t, &[]int{1, 2, 3}, s.SlicePtrMulti)
+	assert.Equal(t, &[]int{1, 2, 3}, s.SlicePtrCsv)
+	assert.Equal(t, &[2]int{1, 2}, s.ArrayPtr)
+	assert.Equal(t, &[2]int{1, 2}, s.ArrayPtrMulti)
+	assert.Equal(t, &[2]int{1, 2}, s.ArrayPtrCsv)
+	assert.Equal(t, &[]string{"one", "two"}, s.SliceStringPtr)
+	slicePtr := &[]int{1, 2, 3}
+	assert.Equal(t, &slicePtr, s.SlicePtrPtr)
 }
 
 func TestMappingStructField(t *testing.T) {
@@ -1183,4 +1197,31 @@ func TestMappingEmptyValues(t *testing.T) {
 		assert.Equal(t, []int{1, 2, 3}, s.SliceMulti)
 		assert.Equal(t, []int{1, 2, 3}, s.SliceCsv)
 	})
+}
+
+type semicolonParamList []string
+
+func (l *semicolonParamList) UnmarshalParam(param string) error {
+	*l = strings.Split(param, ";")
+	return nil
+}
+
+type semicolonTextList []string
+
+func (l *semicolonTextList) UnmarshalText(text []byte) error {
+	*l = strings.Split(string(text), ";")
+	return nil
+}
+
+func TestMappingPointerCustomUnmarshalerKeepsRawDefault(t *testing.T) {
+	var s struct {
+		Param    *semicolonParamList `form:",default=a;b"`
+		ParamCsv *semicolonParamList `form:",default=a;b" collection_format:"csv"`
+		Text     *semicolonTextList  `form:",default=a;b,parser=encoding.TextUnmarshaler"`
+	}
+	require.NoError(t, mappingByPtr(&s, formSource{}, "form"))
+
+	assert.Equal(t, &semicolonParamList{"a", "b"}, s.Param)
+	assert.Equal(t, &semicolonParamList{"a", "b"}, s.ParamCsv)
+	assert.Equal(t, &semicolonTextList{"a", "b"}, s.Text)
 }
