@@ -1222,12 +1222,15 @@ func (c *Context) SetCookie(
 // SetCookieData adds a Set-Cookie header to the ResponseWriter's headers.
 // It accepts a pointer to http.Cookie structure for more flexibility in setting cookie attributes.
 // The provided cookie must have a valid Name. Invalid cookies may be silently dropped.
+// An unset or default SameSite uses the mode set with SetSameSite.
 func (c *Context) SetCookieData(cookie *http.Cookie) {
 	if cookie.Path == "" {
 		cookie.Path = "/"
 	}
-	if cookie.SameSite == http.SameSiteDefaultMode {
-		cookie.SameSite = c.sameSite
+	if cookie.SameSite == 0 || cookie.SameSite == http.SameSiteDefaultMode {
+		data := *cookie
+		data.SameSite = c.sameSite
+		cookie = &data
 	}
 	http.SetCookie(c.Writer, cookie)
 }
