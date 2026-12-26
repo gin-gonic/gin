@@ -11,6 +11,7 @@ import (
 	"maps"
 	"mime/multipart"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,7 @@ func mapForm(ptr any, form map[string][]string) error {
 	return mapFormByTag(ptr, form, "form")
 }
 
+// MapFormWithTag maps form values onto ptr, matching them by the given struct tag (e.g. "form" or "uri").
 func MapFormWithTag(ptr any, form map[string][]string, tag string) error {
 	return mapFormByTag(ptr, form, tag)
 }
@@ -87,15 +89,20 @@ func (form formSource) TrySet(
 }
 
 func mappingByPtr(ptr any, setter setter, tag string) error {
-	_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag)
+	_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag, nil)
 	return err
 }
 
+// mapping sets value from setter, walking struct fields recursively.
+// parents holds the struct types whose fields are being mapped on the
+// current path; a struct type that is already there is not walked again,
+// which stops self-referencing types from recursing forever.
 func mapping(
 	value reflect.Value,
 	field reflect.StructField,
 	setter setter,
 	tag string,
+	parents []reflect.Type,
 ) (bool, error) {
 	if field.Tag.Get(tag) == "-" { // just ignoring this field
 		return false, nil
@@ -110,7 +117,7 @@ func mapping(
 			isNew = true
 			vPtr = reflect.New(value.Type().Elem())
 		}
-		isSet, err := mapping(vPtr.Elem(), field, setter, tag)
+		isSet, err := mapping(vPtr.Elem(), field, setter, tag, parents)
 		if err != nil {
 			return false, err
 		}
@@ -132,6 +139,10 @@ func mapping(
 
 	if vKind == reflect.Struct {
 		tValue := value.Type()
+		if slices.Contains(parents, tValue) {
+			return false, nil
+		}
+		parents = append(parents, tValue)
 
 		var isSet bool
 		for i := range value.NumField() {
@@ -139,7 +150,7 @@ func mapping(
 			if sf.PkgPath != "" && !sf.Anonymous { // unexported
 				continue
 			}
-			ok, err := mapping(value.Field(i), sf, setter, tag)
+			ok, err := mapping(value.Field(i), sf, setter, tag, parents)
 			if err != nil {
 				return false, err
 			}
@@ -183,20 +194,35 @@ func tryToSetValue(
 		if k, v := head(opt, "="); k == "default" {
 			setOpt.isDefaultExists = true
 			setOpt.defaultValue = v
-
-			// convert semicolon-separated default values to csv-separated values for processing in setByForm
-			if field.Type.Kind() == reflect.Slice || field.Type.Kind() == reflect.Array {
-				cfTag := field.Tag.Get("collection_format")
-				if cfTag == "" || cfTag == "multi" || cfTag == "csv" {
-					setOpt.defaultValue = strings.ReplaceAll(v, ";", ",")
-				}
-			}
 		} else if k, v = head(opt, "="); k == "parser" {
 			setOpt.parser = v
 		}
 	}
 
+	// convert semicolon-separated default values to csv-separated values for processing in setByForm
+	if setOpt.isDefaultExists && (value.Kind() == reflect.Slice || value.Kind() == reflect.Array) {
+		cfTag := field.Tag.Get("collection_format")
+		// a pointer to a type with its own unmarshaler receives the default value as written
+		isCustomPtr := field.Type.Kind() == reflect.Pointer &&
+			hasCustomUnmarshaler(value, setOpt.parser)
+		if !isCustomPtr && (cfTag == "" || cfTag == "multi" || cfTag == "csv") {
+			setOpt.defaultValue = strings.ReplaceAll(setOpt.defaultValue, ";", ",")
+		}
+	}
+
 	return setter.TrySet(value, field, tagValue, setOpt)
+}
+
+// hasCustomUnmarshaler reports whether setByForm hands the raw value to the type's own unmarshaler.
+func hasCustomUnmarshaler(value reflect.Value, parser string) bool {
+	ptr := value.Addr().Interface()
+	if parser == "encoding.TextUnmarshaler" {
+		if _, ok := ptr.(encoding.TextUnmarshaler); ok {
+			return true
+		}
+	}
+	_, ok := ptr.(BindUnmarshaler)
+	return ok
 }
 
 // BindUnmarshaler is the interface used to wrap the UnmarshalParam method.
@@ -257,7 +283,7 @@ func trySplit(vs []string, field reflect.StructField) (newVs []string, err error
 	}
 	newVs = make([]string, 0, totalLength)
 	for _, v := range vs {
-		newVs = append(newVs, strings.Split(v, sep)...)
+		newVs = slices.AppendSeq(newVs, strings.SplitSeq(v, sep))
 	}
 
 	return newVs, nil
@@ -574,6 +600,9 @@ func setFormMap(ptr any, form map[string][]string) error {
 		return ErrConvertToMapString
 	}
 	for k, v := range form {
+		if len(v) == 0 {
+			continue
+		}
 		ptrMap[k] = v[len(v)-1] // pick last
 	}
 
