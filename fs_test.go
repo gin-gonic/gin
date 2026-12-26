@@ -2,7 +2,9 @@ package gin
 
 import (
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -56,6 +58,42 @@ func Test_neuteredReaddirFile_Readdir(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Nil(t, res)
+
+	res, err = n.Readdir(1)
+
+	require.ErrorIs(t, err, io.EOF)
+	assert.Nil(t, res)
+}
+
+func TestOnlyFilesFS_Open_hidesDirectoriesWithoutIndex(t *testing.T) {
+	root := t.TempDir()
+	withoutIndex := filepath.Join(root, "secret")
+	require.NoError(t, os.Mkdir(withoutIndex, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(withoutIndex, "data.txt"), []byte("x"), 0o600))
+	withIndex := filepath.Join(root, "public")
+	require.NoError(t, os.Mkdir(withIndex, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(withIndex, "index.html"), []byte("index"), 0o600))
+
+	fs := Dir(root, false)
+
+	f, err := fs.Open("/secret")
+	require.ErrorIs(t, err, os.ErrNotExist)
+	assert.Nil(t, f)
+
+	f, err = fs.Open("/public")
+	require.NoError(t, err)
+	defer f.Close()
+	assert.Implements(t, (*http.File)(nil), f)
+
+	handler := http.FileServer(fs)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/secret/", nil))
+	assert.Equal(t, http.StatusNotFound, w.Code)
+
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/public/", nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "index", w.Body.String())
 }
 
 func TestDir_listDirectory(t *testing.T) {
@@ -78,6 +116,9 @@ func TestStaticFSOnlyFilesFS(t *testing.T) {
 	withIndex := filepath.Join(dir, "withindex")
 	require.NoError(t, os.Mkdir(withIndex, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(withIndex, "index.html"), []byte("index"), 0o600))
+	withoutIndex := filepath.Join(dir, "secret")
+	require.NoError(t, os.Mkdir(withoutIndex, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(withoutIndex, "data.txt"), []byte("x"), 0o600))
 
 	cases := []struct {
 		name string
@@ -109,6 +150,10 @@ func TestStaticFSOnlyFilesFS(t *testing.T) {
 
 			w = PerformRequest(router, http.MethodGet, "/assets/missing.txt")
 			assert.Equal(t, http.StatusNotFound, w.Code)
+
+			w = PerformRequest(router, http.MethodGet, "/assets/secret/")
+			assert.Equal(t, http.StatusNotFound, w.Code)
+			assert.NotContains(t, w.Body.String(), "data.txt")
 		})
 	}
 }
