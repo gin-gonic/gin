@@ -60,13 +60,15 @@ func (v *defaultValidator) ValidateStruct(obj any) error {
 		return v.validateStruct(obj)
 	case reflect.Slice, reflect.Array:
 		count := value.Len()
-		validateRet := make(SliceValidationError, 0)
+		validateRet := make(SliceValidationError, count)
+		hasErr := false
 		for i := range count {
 			if err := v.ValidateStruct(value.Index(i).Interface()); err != nil {
-				validateRet = append(validateRet, err)
+				validateRet[i] = err
+				hasErr = true
 			}
 		}
-		if len(validateRet) == 0 {
+		if !hasErr {
 			return nil
 		}
 		return validateRet
