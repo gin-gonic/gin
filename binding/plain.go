@@ -16,6 +16,9 @@ func (plainBinding) Name() string {
 }
 
 func (plainBinding) Bind(req *http.Request, obj any) error {
+	if req == nil || req.Body == nil {
+		return errInvalidRequest
+	}
 	all, err := io.ReadAll(req.Body)
 	if err != nil {
 		return err
@@ -52,5 +55,5 @@ func decodePlain(data []byte, obj any) error {
 		return nil
 	}
 
-	return fmt.Errorf("type (%T) unknown type", v)
+	return fmt.Errorf("type (%T) unknown type", obj)
 }

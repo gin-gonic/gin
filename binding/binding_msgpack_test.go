@@ -57,3 +57,18 @@ func TestBindingDefaultMsgPack(t *testing.T) {
 	assert.Equal(t, MsgPack, Default(http.MethodPost, MIMEMSGPACK))
 	assert.Equal(t, MsgPack, Default(http.MethodPut, MIMEMSGPACK2))
 }
+
+func TestBindingMsgPackNilRequestAndBody(t *testing.T) {
+	t.Run("nil request", func(t *testing.T) {
+		var obj FooStruct
+		err := MsgPack.Bind(nil, &obj)
+		require.EqualError(t, err, "invalid request")
+	})
+	t.Run("nil body", func(t *testing.T) {
+		var obj FooStruct
+		req, err := http.NewRequest(http.MethodPost, "/", nil)
+		require.NoError(t, err)
+		err = MsgPack.Bind(req, &obj)
+		require.EqualError(t, err, "invalid request")
+	})
+}

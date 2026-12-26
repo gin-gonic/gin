@@ -408,20 +408,16 @@ func main() {
   router := gin.Default()
 
   // Simple group: v1
-  {
-    v1 := router.Group("/v1")
-    v1.POST("/login", loginEndpoint)
-    v1.POST("/submit", submitEndpoint)
-    v1.POST("/read", readEndpoint)
-  }
+  v1 := router.Group("/v1")
+  v1.POST("/login", loginEndpoint)
+  v1.POST("/submit", submitEndpoint)
+  v1.POST("/read", readEndpoint)
 
   // Simple group: v2
-  {
-    v2 := router.Group("/v2")
-    v2.POST("/login", loginEndpoint)
-    v2.POST("/submit", submitEndpoint)
-    v2.POST("/read", readEndpoint)
-  }
+  v2 := router.Group("/v2")
+  v2.POST("/login", loginEndpoint)
+  v2.POST("/submit", submitEndpoint)
+  v2.POST("/read", readEndpoint)
 
   router.Run(":8080")
 }
@@ -2607,14 +2603,16 @@ specify one of these headers.
 
 Use function `SetTrustedProxies()` on your `gin.Engine` to specify network addresses
 or network CIDRs from where clients which their request headers related to client
-IP can be trusted. They can be IPv4 addresses, IPv4 CIDRs, IPv6 addresses or
-IPv6 CIDRs.
+IP or the request scheme (`Context.Scheme()`) can be trusted. They can be IPv4
+addresses, IPv4 CIDRs, IPv6 addresses or IPv6 CIDRs.
 
 **Attention:** Gin trusts all proxies by default if you don't specify a trusted
 proxy using the function above, **this is NOT safe**. At the same time, if you don't
 use any proxy, you can disable this feature by using `Engine.SetTrustedProxies(nil)`,
-then `Context.ClientIP()` will return the remote address directly to avoid some
-unnecessary computation.
+then `Context.ClientIP()` will return the remote address directly and
+`Context.Scheme()` will ignore forwarded scheme headers. Trusted proxies must
+overwrite `X-Forwarded-Proto` and remove the legacy `X-Forwarded-Protocol`,
+`X-Forwarded-Ssl` and `X-Url-Scheme` headers.
 
 ```go
 import (
@@ -2640,6 +2638,7 @@ func main() {
 
 **Notice:** If you are using a CDN service, you can set the `Engine.TrustedPlatform`
 to skip TrustedProxies check, it has a higher priority than TrustedProxies.
+`TrustedPlatform` applies to `Context.ClientIP()` only.
 Look at the example below:
 
 ```go
