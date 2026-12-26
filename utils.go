@@ -67,6 +67,10 @@ func (h H) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 		Space: "",
 		Local: "map",
 	}
+	return h.encodeXML(e, start)
+}
+
+func (h H) encodeXML(e *xml.Encoder, start xml.StartElement) error {
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
@@ -75,7 +79,12 @@ func (h H) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 			Name: xml.Name{Space: "", Local: key},
 			Attr: []xml.Attr{},
 		}
-		if err := e.EncodeElement(value, elem); err != nil {
+		// A nested H already has an element name from its parent key.
+		if child, ok := value.(H); ok {
+			if err := child.encodeXML(e, elem); err != nil {
+				return err
+			}
+		} else if err := e.EncodeElement(value, elem); err != nil {
 			return err
 		}
 	}
