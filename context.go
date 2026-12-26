@@ -649,6 +649,15 @@ func (c *Context) initFormCache() {
 				debugPrint("error on parse multipart form array: %v", err)
 			}
 		}
+		if len(req.PostForm) == 0 && req.Method == http.MethodDelete && req.Body != nil {
+			if ct := req.Header.Get("Content-Type"); ct == "" || strings.HasPrefix(ct, binding.MIMEPOSTForm) {
+				if body, err := io.ReadAll(io.LimitReader(req.Body, 10<<20)); err == nil && len(body) > 0 {
+					if parsed, err := url.ParseQuery(string(body)); err == nil {
+						req.PostForm = parsed
+					}
+				}
+			}
+		}
 		c.formCache = req.PostForm
 	}
 }
