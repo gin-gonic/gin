@@ -179,10 +179,10 @@ func appendLogTimestamp(buf []byte, t time.Time) []byte {
 	hour, minute, sec := t.Clock()
 	var tmp [21]byte
 	// Year (4 digits)
-	y := year
-	if y < 0 {
-		y = -y
+	if year < 0 || year > 9999 {
+		return t.AppendFormat(buf, "2006/01/02 - 15:04:05")
 	}
+	y := year
 	tmp[0] = byte('0' + (y/1000)%10)
 	tmp[1] = byte('0' + (y/100)%10)
 	tmp[2] = byte('0' + (y/10)%10)
