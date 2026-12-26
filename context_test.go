@@ -797,6 +797,37 @@ func TestContextCopyNilErrorsAndAccepted(t *testing.T) {
 	assert.Nil(t, cp.Accepted)
 }
 
+func TestContextCopyCopiesSameSite(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.SetSameSite(http.SameSiteLaxMode)
+
+	cp := c.Copy()
+
+	assert.Equal(t, http.SameSiteLaxMode, cp.sameSite)
+
+	// The copy's writer is intentionally nil; give it a recorder so the
+	// cookie can be written out.
+	rec := httptest.NewRecorder()
+	cp.writermem.ResponseWriter = rec
+	cp.SetCookie("session", "abc", 100, "/", "", false, false)
+	assert.Contains(t, rec.Header().Get("Set-Cookie"), "SameSite=Lax")
+
+	// SetCookieData must also observe the copied mode (a cookie explicitly
+	// left at SameSiteDefaultMode takes the context's mode).
+	rec2 := httptest.NewRecorder()
+	cp.writermem.ResponseWriter = rec2
+	cp.SetCookieData(
+		&http.Cookie{
+			Name:     "session",
+			Value:    "abc",
+			MaxAge:   100,
+			SameSite: http.SameSiteDefaultMode,
+		},
+	)
+	assert.Contains(t, rec2.Header().Get("Set-Cookie"), "SameSite=Lax")
+}
+
 func TestContextHandlerName(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.handlers = HandlersChain{func(c *Context) {}, handlerNameTest}
@@ -1041,6 +1072,73 @@ func TestContextQueryAndPostForm(t *testing.T) {
 
 	dicts = c.QueryMap("nokey")
 	assert.Empty(t, dicts)
+}
+
+func TestContextPostFormQueryMethod(t *testing.T) {
+	newContext := func() *Context {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(
+			MethodQuery,
+			"/search?page=2",
+			strings.NewReader("term=gin"),
+		)
+		c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+		return c
+	}
+	var obj struct {
+		Term string `form:"term"`
+		Page int    `form:"page"`
+	}
+
+	c := newContext()
+	assert.Equal(t, "gin", c.PostForm("term"))
+	require.NoError(t, c.ShouldBind(&obj))
+	assert.Equal(t, "gin", obj.Term)
+	assert.Equal(t, 2, obj.Page)
+
+	// Looking for a multipart form first must not lose the urlencoded body.
+	c = newContext()
+	_, err := c.MultipartForm()
+	require.ErrorIs(t, err, http.ErrNotMultipart)
+	assert.Equal(t, "gin", c.PostForm("term"))
+
+	c = newContext()
+	_, err = c.FormFile("file")
+	require.ErrorIs(t, err, http.ErrNotMultipart)
+	assert.Equal(t, "gin", c.PostForm("term"))
+}
+
+func TestContextQueryMethodInvalidForm(t *testing.T) {
+	// Errors must be the same as for POST.
+	for _, method := range []string{http.MethodPost, MethodQuery} {
+		newContext := func() *Context {
+			c, _ := CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(method, "/search", strings.NewReader("term=%zz"))
+			c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+			return c
+		}
+
+		_, err := newContext().MultipartForm()
+		require.ErrorIs(t, err, http.ErrNotMultipart, method)
+
+		_, err = newContext().FormFile("file")
+		require.ErrorIs(t, err, http.ErrNotMultipart, method)
+
+		var obj struct{}
+		require.ErrorContains(t, newContext().ShouldBind(&obj), "invalid URL escape", method)
+
+		assert.Empty(t, newContext().PostForm("term"), method)
+
+		// A bad URL query is reported, but the multipart form is still returned.
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request = createMultipartRequest()
+		c.Request.Method = method
+		c.Request.URL.RawQuery = "page=%zz"
+		form, err := c.MultipartForm()
+		require.ErrorContains(t, err, "invalid URL escape", method)
+		require.NotNil(t, form, method)
+		assert.Equal(t, []string{"bar"}, form.Value["foo"], method)
+	}
 }
 
 func TestContextPostFormMultipart(t *testing.T) {
@@ -1752,6 +1850,20 @@ func TestContextRenderUTF8Attachment(t *testing.T) {
 	)
 }
 
+func TestContextRenderUTF8AttachmentWithSpaces(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.FileAttachment("./gin.go", "relatório final+v2.go")
+
+	assert.Equal(t, 200, w.Code)
+	assert.Equal(t,
+		`attachment; filename*=UTF-8''relat%C3%B3rio%20final%2Bv2.go`,
+		w.Header().Get("Content-Disposition"),
+	)
+}
+
 // TestContextRenderYAML tests that the response is serialized as YAML
 // and Content-Type is set to application/yaml
 func TestContextRenderYAML(t *testing.T) {
@@ -2232,7 +2344,7 @@ func TestContextClientIP(t *testing.T) {
 	c.Request.RemoteAddr = addr.String()
 	assert.Equal(t, "20.20.20.20", c.ClientIP())
 
-	// unix address without a valid forwarding header
+	// unix request without client IP headers must not return net.IP's "<nil>" string
 	c.Request.Header.Del("X-Forwarded-For")
 	c.Request.Header.Del("X-Real-IP")
 	assert.Empty(t, c.ClientIP())
@@ -2892,6 +3004,15 @@ func TestContextShouldBindBodyWith(t *testing.T) {
 	}
 }
 
+func TestContextShouldBindBodyWithNilBody(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = &http.Request{}
+
+	var obj struct{}
+	err := c.ShouldBindBodyWithJSON(&obj)
+	assert.EqualError(t, err, "cannot read nil body")
+}
+
 func TestContextShouldBindBodyWithJSON(t *testing.T) {
 	for _, tt := range []struct {
 		name        string
@@ -3277,40 +3398,47 @@ func TestContextScheme(t *testing.T) {
 	// X-Forwarded-Proto header.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Proto", "https")
 	assert.Equal(t, "https", c.Scheme())
 
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Proto", "http")
 	assert.Equal(t, "http", c.Scheme())
 
 	// X-Forwarded-Protocol header.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Protocol", "https")
 	assert.Equal(t, "https", c.Scheme())
 
 	// X-Forwarded-Ssl: on header.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Ssl", "on")
 	assert.Equal(t, "https", c.Scheme())
 
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Forwarded-Ssl", "off")
 	assert.Equal(t, "http", c.Scheme())
 
 	// X-Url-Scheme header.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	c.Request.Header.Set("X-Url-Scheme", "https")
 	assert.Equal(t, "https", c.Scheme())
 
 	// Request.URL.Scheme fallback.
 	c, _ = CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "https://example.com/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
 	assert.Equal(t, "https", c.Scheme())
 
 	// Default fallback: plain http.
@@ -3324,6 +3452,77 @@ func TestContextScheme(t *testing.T) {
 	c.Request.TLS = &tls.ConnectionState{}
 	c.Request.Header.Set("X-Forwarded-Proto", "http")
 	assert.Equal(t, "https", c.Scheme())
+
+	// Invalid values are rejected; X-Forwarded-Proto wins over legacy headers.
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	c.Request.Header.Set("X-Forwarded-Proto", "javascript")
+	c.Request.Header.Set("X-Forwarded-Protocol", "https")
+	assert.Equal(t, "http", c.Scheme())
+
+	// Last value wins (appended by the nearest proxy).
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	c.Request.Header.Set("X-Forwarded-Proto", "http, https")
+	assert.Equal(t, "https", c.Scheme())
+
+	// Trusted proxies may set the scheme.
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	c.Request.Header.Set("X-Forwarded-Proto", "https")
+	require.NoError(t, c.engine.SetTrustedProxies([]string{"192.0.2.0/24"}))
+	assert.Equal(t, "https", c.Scheme())
+
+	// Untrusted clients cannot set the scheme with headers or an absolute URI.
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	c.Request.Header.Set("X-Forwarded-Proto", "https")
+	require.NoError(t, c.engine.SetTrustedProxies(nil))
+	assert.Equal(t, "http", c.Scheme())
+
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "https://example.com/", nil)
+	c.Request.RemoteAddr = "192.0.2.1:1234"
+	require.NoError(t, c.engine.SetTrustedProxies(nil))
+	assert.Equal(t, "http", c.Scheme())
+}
+
+func TestContextSchemeWebSocket(t *testing.T) {
+	for value, want := range map[string]string{"wss": "https", "WSS": "https", "ws": "http"} {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Request.Header.Set("X-Forwarded-Proto", value)
+		assert.Equal(t, want, c.Scheme(), value)
+	}
+}
+
+func TestContextSchemeForwardedSslUsesLastValue(t *testing.T) {
+	for _, tt := range []struct {
+		values []string
+		want   string
+	}{
+		{[]string{"on", "off"}, "http"},
+		{[]string{"off", "on"}, "https"},
+		{[]string{"on, off"}, "http"},
+		{[]string{"off, On"}, "https"},
+	} {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Request.Header["X-Forwarded-Ssl"] = tt.values
+		assert.Equal(t, tt.want, c.Scheme(), tt.values)
+	}
+}
+
+func TestContextSchemeWithoutEngine(t *testing.T) {
+	c := &Context{Request: httptest.NewRequest(http.MethodGet, "/", nil)}
+	c.Request.Header.Set("X-Forwarded-Proto", "https")
+	assert.NotPanics(t, func() {
+		assert.Equal(t, "http", c.Scheme())
+	})
 }
 
 func TestGetRequestHeaderValue(t *testing.T) {
