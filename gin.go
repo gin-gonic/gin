@@ -32,9 +32,9 @@ const (
 )
 
 // defaultReadHeaderTimeout is the default ReadHeaderTimeout applied to the
-// http.Server created by Run, RunTLS and RunListener. It protects against
-// slowloris-style resource exhaustion when the caller does not configure a
-// custom http.Server.
+// http.Server created by Run, RunTLS, RunUnix and RunListener. It protects
+// against slowloris-style resource exhaustion when the caller does not configure
+// a custom http.Server.
 const defaultReadHeaderTimeout = 10 * time.Second
 
 var (
@@ -210,7 +210,7 @@ type Engine struct {
 	MaxMultipartMemory int64
 
 	// ReadHeaderTimeout is the maximum duration allowed for reading the request
-	// headers by the http.Server created through Run, RunTLS and RunListener.
+	// headers by the http.Server created through Run, RunTLS, RunUnix and RunListener.
 	// If zero or negative, a default of 10 seconds is used. Set to a positive
 	// value to customize, or use a custom http.Server directly to disable it.
 	ReadHeaderTimeout time.Duration

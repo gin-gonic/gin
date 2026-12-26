@@ -299,18 +299,21 @@ func TestUnixSocketReadHeaderTimeout(t *testing.T) {
 	go func() {
 		assert.NoError(t, router.RunUnix(unixTestSocket))
 	}()
-	// have to wait for the goroutine to start and run the server
-	time.Sleep(5 * time.Millisecond)
 
-	c, err := net.Dial("unix", unixTestSocket)
-	require.NoError(t, err)
+	// retry until the goroutine has started the server
+	var c net.Conn
+	require.Eventually(t, func() bool {
+		var err error
+		c, err = net.Dial("unix", unixTestSocket)
+		return err == nil
+	}, 2*time.Second, 5*time.Millisecond)
 	defer c.Close()
 
 	// send an incomplete request header and wait for the server to drop it
 	fmt.Fprint(c, "GET /example HTTP/1.1\r\nHost: localhost\r\n")
 	require.NoError(t, c.SetReadDeadline(time.Now().Add(2*time.Second)))
 
-	_, err = io.ReadAll(c)
+	_, err := io.ReadAll(c)
 	require.NoError(t, err, "server should close the connection before the read deadline")
 }
 
