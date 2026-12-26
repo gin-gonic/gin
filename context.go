@@ -1257,7 +1257,10 @@ func (c *Context) Render(code int, r render.Render) {
 		//   - the renderer is an SSE event, since Server-Sent Events are sent as a stream.
 		if code != -1 {
 			if _, ok := r.(sse.Event); !ok {
-				debugPrint("[WARNING] Response body already written. Attempting to write again with status code %d", code)
+				debugPrint(
+					"[WARNING] Response body already written. Attempting to write again with status code %d",
+					code,
+				)
 			}
 		}
 	}
