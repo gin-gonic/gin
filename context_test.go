@@ -1074,6 +1074,37 @@ func TestContextQueryAndPostForm(t *testing.T) {
 	assert.Empty(t, dicts)
 }
 
+func TestContextPostFormEmptySlices(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	body := strings.NewReader("tag=a&blank=&ids[a]=1&ids[b]=")
+	c.Request = httptest.NewRequest(http.MethodPost, "/", body)
+	c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+	require.NoError(t, c.Request.ParseForm())
+
+	// Middleware can filter out all values without deleting the key.
+	form := c.Request.PostForm
+	form["tag"] = form["tag"][:0]
+	form["ids[a]"] = nil
+
+	t.Run("field", func(t *testing.T) {
+		_, ok := c.GetPostFormArray("tag")
+		assert.False(t, ok)
+		assert.Equal(t, "fallback", c.DefaultPostForm("tag", "fallback"))
+		assert.Empty(t, c.DefaultPostForm("blank", "fallback"))
+	})
+
+	t.Run("map", func(t *testing.T) {
+		ids, ok := c.GetPostFormMap("ids")
+		assert.True(t, ok)
+		assert.Equal(t, map[string]string{"b": ""}, ids)
+
+		form["ids[b]"] = nil
+		ids, ok = c.GetPostFormMap("ids")
+		assert.False(t, ok)
+		assert.Empty(t, ids)
+	})
+}
+
 func TestContextPostFormQueryMethod(t *testing.T) {
 	newContext := func() *Context {
 		c, _ := CreateTestContext(httptest.NewRecorder())
