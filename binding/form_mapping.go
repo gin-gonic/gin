@@ -586,7 +586,7 @@ func setFormMap(ptr any, form map[string][]string) error {
 	el := reflect.TypeOf(ptr).Elem()
 
 	if el.Kind() == reflect.Slice {
-		ptrMap, ok := ptr.(map[string][]string)
+		ptrMap, ok := asMap[map[string][]string](ptr)
 		if !ok {
 			return ErrConvertMapStringSlice
 		}
@@ -595,7 +595,7 @@ func setFormMap(ptr any, form map[string][]string) error {
 		return nil
 	}
 
-	ptrMap, ok := ptr.(map[string]string)
+	ptrMap, ok := asMap[map[string]string](ptr)
 	if !ok {
 		return ErrConvertToMapString
 	}
@@ -607,4 +607,20 @@ func setFormMap(ptr any, form map[string][]string) error {
 	}
 
 	return nil
+}
+
+// asMap returns the map in ptr as a T. It also accepts named map types
+// with the same underlying type, such as url.Values.
+func asMap[T any](ptr any) (T, bool) {
+	if m, ok := ptr.(T); ok {
+		return m, true
+	}
+
+	var m T
+	v := reflect.ValueOf(ptr)
+	// a nil named map cannot be written to, so keep reporting it as an error
+	if t := reflect.TypeFor[T](); v.CanConvert(t) && !v.IsNil() {
+		return reflect.TypeAssert[T](v.Convert(t))
+	}
+	return m, false
 }
