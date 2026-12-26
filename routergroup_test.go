@@ -202,9 +202,15 @@ func testRoutesInterface(t *testing.T, r IRoutes) {
 
 func TestRouterGroupCombineHandlersTooManyHandlers(t *testing.T) {
 	group := &RouterGroup{
-		Handlers: make(HandlersChain, MaxHandlers), // Assume group already has MaxHandlers middleware
+		Handlers: make(
+			HandlersChain,
+			MaxHandlers,
+		), // Assume group already has MaxHandlers middleware
 	}
-	tooManyHandlers := make(HandlersChain, MaxHandlers) // Add MaxHandlers more, total 2 * MaxHandlers
+	tooManyHandlers := make(
+		HandlersChain,
+		MaxHandlers,
+	) // Add MaxHandlers more, total 2 * MaxHandlers
 
 	// This should trigger panic
 	assert.Panics(t, func() {
@@ -220,4 +226,26 @@ func TestRouterGroupCombineHandlersEmptySliceNotNil(t *testing.T) {
 	result := group.combineHandlers(HandlersChain{})
 	assert.NotNil(t, result, "result should not be nil even with empty handlers")
 	assert.Empty(t, result, "empty handlers should return empty chain")
+}
+
+func TestRouterGroupAny(t *testing.T) {
+	router := New()
+	router.Any("/any", func(c *Context) {
+		c.String(http.StatusOK, c.Request.Method)
+	})
+
+	v1 := router.Group("/v1")
+	v1.Any("/any", func(c *Context) {
+		c.String(http.StatusOK, "v1:"+c.Request.Method)
+	})
+
+	for _, method := range anyMethods {
+		w := PerformRequest(router, method, "/any")
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, method, w.Body.String())
+
+		w = PerformRequest(router, method, "/v1/any")
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "v1:"+method, w.Body.String())
+	}
 }
