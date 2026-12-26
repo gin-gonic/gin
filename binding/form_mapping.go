@@ -198,11 +198,13 @@ func compileStructPlan(t reflect.Type, tag string, parents []reflect.Type) *stru
 		fp.cfTag = sf.Tag.Get("collection_format")
 		ptrType := reflect.PointerTo(fp.baseType)
 		hasBind := ptrType.Implements(bindUnmarshalerType)
-		hasText := fp.opt.parser == "encoding.TextUnmarshaler" && ptrType.Implements(textUnmarshalerType)
+		hasText := fp.opt.parser == "encoding.TextUnmarshaler" &&
+			ptrType.Implements(textUnmarshalerType)
 		fp.canCustom = hasBind || hasText
 
 		// convert semicolon-separated default values to csv-separated values for processing in setByForm
-		if fp.opt.isDefaultExists && (fp.baseKind == reflect.Slice || fp.baseKind == reflect.Array) {
+		if fp.opt.isDefaultExists &&
+			(fp.baseKind == reflect.Slice || fp.baseKind == reflect.Array) {
 			isCustomPtr := fp.kind == reflect.Pointer && fp.canCustom
 			if !isCustomPtr && (fp.cfTag == "" || fp.cfTag == "multi" || fp.cfTag == "csv") {
 				fp.opt.defaultValue = strings.ReplaceAll(fp.opt.defaultValue, ";", ",")
@@ -245,9 +247,10 @@ func compileStructPlan(t reflect.Type, tag string, parents []reflect.Type) *stru
 		}
 
 		// Handle multi-level pointers via fallback to dynamic mapping.
-		if fp.baseKind == reflect.Pointer {
+		switch fp.baseKind {
+		case reflect.Pointer:
 			hasCycle = true
-		} else if fp.baseKind == reflect.Struct {
+		case reflect.Struct:
 			sub := compileStructPlan(fp.baseType, tag, parents)
 			if sub.hasCycle {
 				hasCycle = true
@@ -279,7 +282,11 @@ func planHasMatch(plan *structPlan, form map[string][]string) bool {
 	return false
 }
 
-func mappingFormByPlan(value reflect.Value, plan *structPlan, form map[string][]string) (bool, error) {
+func mappingFormByPlan(
+	value reflect.Value,
+	plan *structPlan,
+	form map[string][]string,
+) (bool, error) {
 	var isSet bool
 	for i := range plan.fields {
 		fp := &plan.fields[i]
@@ -289,7 +296,8 @@ func mappingFormByPlan(value reflect.Value, plan *structPlan, form map[string][]
 			// Skip nil pointer allocation when neither the field nor any nested field matches.
 			if fp.baseKind == reflect.Struct {
 				_, direct := form[fp.tagValue]
-				if (fp.anonymous || (!direct && !fp.opt.isDefaultExists)) && !planHasMatch(fp.subPlan, form) {
+				if (fp.anonymous || (!direct && !fp.opt.isDefaultExists)) &&
+					!planHasMatch(fp.subPlan, form) {
 					continue
 				}
 			} else {
