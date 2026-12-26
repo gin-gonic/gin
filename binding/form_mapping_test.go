@@ -19,10 +19,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMappingBaseTypes(t *testing.T) {
-	intPtr := func(i int) *int {
-		return &i
+func TestMapFormWithTagStringMapEmptyValues(t *testing.T) {
+	form := map[string][]string{
+		"missing": nil,
+		"empty":   {},
+		"blank":   {""},
+		"multi":   {"first", "last"},
 	}
+	dst := map[string]string{"missing": "keep", "blank": "replace"}
+	require.NoError(t, MapFormWithTag(&dst, form, "form"))
+	assert.Equal(t, map[string]string{"missing": "keep", "blank": "", "multi": "last"}, dst)
+}
+
+func TestMappingBaseTypes(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		value  any
@@ -43,7 +52,7 @@ func TestMappingBaseTypes(t *testing.T) {
 		{"base type", struct{ F float32 }{}, "9.1", float32(9.1)},
 		{"base type", struct{ F float64 }{}, "9.1", float64(9.1)},
 		{"base type", struct{ F string }{}, "test", string("test")},
-		{"base type", struct{ F *int }{}, "9", intPtr(9)},
+		{"base type", struct{ F *int }{}, "9", new(9)},
 
 		// zero values
 		{"zero value", struct{ F int }{}, "", int(0)},
@@ -60,7 +69,7 @@ func TestMappingBaseTypes(t *testing.T) {
 
 		field := val.Elem().Type().Field(0)
 
-		_, err := mapping(val, emptyField, formSource{field.Name: {tt.form}}, "form")
+		_, err := mapping(val, emptyField, formSource{field.Name: {tt.form}}, "form", nil)
 		require.NoError(t, err, testName)
 
 		actual := val.Elem().Field(0).Interface()
@@ -467,6 +476,14 @@ func TestMappingMultipleDefaultWithCollectionFormat(t *testing.T) {
 		ArrayStringSsv   [2]string `form:",default=1 2" collection_format:"ssv"`
 		ArrayStringTsv   [2]string `form:",default=1\t2" collection_format:"tsv"`
 		ArrayStringPipes [2]string `form:",default=1|2" collection_format:"pipes"`
+		SlicePtr         *[]int    `form:",default=1;2;3"`
+		SlicePtrMulti    *[]int    `form:",default=1;2;3" collection_format:"multi"`
+		SlicePtrCsv      *[]int    `form:",default=1;2;3" collection_format:"csv"`
+		ArrayPtr         *[2]int   `form:",default=1;2"`
+		ArrayPtrMulti    *[2]int   `form:",default=1;2" collection_format:"multi"`
+		ArrayPtrCsv      *[2]int   `form:",default=1;2" collection_format:"csv"`
+		SliceStringPtr   *[]string `form:",default=one;two"`
+		SlicePtrPtr      **[]int   `form:",default=1;2;3"`
 	}
 	err := mappingByPtr(&s, formSource{}, "form")
 	require.NoError(t, err)
@@ -491,6 +508,15 @@ func TestMappingMultipleDefaultWithCollectionFormat(t *testing.T) {
 	assert.Equal(t, [2]string{"1", "2"}, s.ArrayStringSsv)
 	assert.Equal(t, [2]string{"1", "2"}, s.ArrayStringTsv)
 	assert.Equal(t, [2]string{"1", "2"}, s.ArrayStringPipes)
+	assert.Equal(t, &[]int{1, 2, 3}, s.SlicePtr)
+	assert.Equal(t, &[]int{1, 2, 3}, s.SlicePtrMulti)
+	assert.Equal(t, &[]int{1, 2, 3}, s.SlicePtrCsv)
+	assert.Equal(t, &[2]int{1, 2}, s.ArrayPtr)
+	assert.Equal(t, &[2]int{1, 2}, s.ArrayPtrMulti)
+	assert.Equal(t, &[2]int{1, 2}, s.ArrayPtrCsv)
+	assert.Equal(t, &[]string{"one", "two"}, s.SliceStringPtr)
+	slicePtr := &[]int{1, 2, 3}
+	assert.Equal(t, &slicePtr, s.SlicePtrPtr)
 }
 
 func TestMappingStructField(t *testing.T) {
@@ -1231,4 +1257,119 @@ func TestMappingEmptyValues(t *testing.T) {
 		assert.Equal(t, []int{1, 2, 3}, s.SliceMulti)
 		assert.Equal(t, []int{1, 2, 3}, s.SliceCsv)
 	})
+}
+
+type semicolonParamList []string
+
+func (l *semicolonParamList) UnmarshalParam(param string) error {
+	*l = strings.Split(param, ";")
+	return nil
+}
+
+type semicolonTextList []string
+
+func (l *semicolonTextList) UnmarshalText(text []byte) error {
+	*l = strings.Split(string(text), ";")
+	return nil
+}
+
+func TestMappingPointerCustomUnmarshalerKeepsRawDefault(t *testing.T) {
+	var s struct {
+		Param    *semicolonParamList `form:",default=a;b"`
+		ParamCsv *semicolonParamList `form:",default=a;b" collection_format:"csv"`
+		Text     *semicolonTextList  `form:",default=a;b,parser=encoding.TextUnmarshaler"`
+	}
+	require.NoError(t, mappingByPtr(&s, formSource{}, "form"))
+
+	assert.Equal(t, &semicolonParamList{"a", "b"}, s.Param)
+	assert.Equal(t, &semicolonParamList{"a", "b"}, s.ParamCsv)
+	assert.Equal(t, &semicolonTextList{"a", "b"}, s.Text)
+}
+
+type recursiveNode struct {
+	Name   string `form:"name"`
+	Parent *recursiveNode
+}
+
+type cycleA struct {
+	B *cycleB
+}
+
+type cycleB struct {
+	X int `form:"x"`
+	A *cycleA
+}
+
+func TestMappingRecursiveStruct(t *testing.T) {
+	var s recursiveNode
+	err := mappingByPtr(&s, formSource{}, "form")
+	require.NoError(t, err)
+	assert.Nil(t, s.Parent)
+}
+
+func TestMappingRecursiveStructSetsFieldsOutsideCycle(t *testing.T) {
+	var s recursiveNode
+	err := mappingByPtr(&s, formSource{"name": {"root"}}, "form")
+	require.NoError(t, err)
+	assert.Equal(t, "root", s.Name)
+	assert.Nil(t, s.Parent)
+}
+
+func TestMappingRecursiveStructFieldAsWholeValue(t *testing.T) {
+	var s recursiveNode
+	err := mappingByPtr(&s, formSource{"Parent": {`{"Name": "p"}`}}, "form")
+	require.NoError(t, err)
+	require.NotNil(t, s.Parent)
+	assert.Equal(t, "p", s.Parent.Name)
+}
+
+func TestMappingMutuallyRecursiveStructs(t *testing.T) {
+	var s cycleA
+	err := mappingByPtr(&s, formSource{}, "form")
+	require.NoError(t, err)
+	assert.Nil(t, s.B)
+
+	err = mappingByPtr(&s, formSource{"x": {"1"}}, "form")
+	require.NoError(t, err)
+	require.NotNil(t, s.B)
+	assert.Equal(t, 1, s.B.X)
+	assert.Nil(t, s.B.A)
+}
+
+func TestMappingDeepNonRecursiveStruct(t *testing.T) {
+	type chainL6 struct {
+		Leaf string `form:"leaf"`
+	}
+	type chainL5 struct{ N *chainL6 }
+	type chainL4 struct{ N *chainL5 }
+	type chainL3 struct{ N *chainL4 }
+	type chainL2 struct{ N *chainL3 }
+	type chainL1 struct{ N *chainL2 }
+
+	var s chainL1
+	err := mappingByPtr(&s, formSource{"leaf": {"hello"}}, "form")
+	require.NoError(t, err)
+	require.NotNil(t, s.N)
+	require.NotNil(t, s.N.N)
+	require.NotNil(t, s.N.N.N)
+	require.NotNil(t, s.N.N.N.N)
+	require.NotNil(t, s.N.N.N.N.N)
+	assert.Equal(t, "hello", s.N.N.N.N.N.Leaf)
+}
+
+func TestMappingSameTypeSiblingFields(t *testing.T) {
+	type siblingT struct {
+		V int `form:"v"`
+	}
+	var s struct {
+		X *siblingT
+		Y *siblingT
+	}
+
+	err := mappingByPtr(&s, formSource{"v": {"1"}}, "form")
+	require.NoError(t, err)
+	require.NotNil(t, s.X)
+	require.NotNil(t, s.Y)
+	assert.Equal(t, 1, s.X.V)
+	assert.Equal(t, 1, s.Y.V)
 }
