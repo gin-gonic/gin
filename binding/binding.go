@@ -38,14 +38,14 @@ type Binding interface {
 
 // BindingBody adds BindBody method to Binding. BindBody is similar with Bind,
 // but it reads the body from supplied bytes instead of req.Body.
-type BindingBody interface {
+type BindingBody interface { //nolint:revive // public API: renaming would break users
 	Binding
 	BindBody([]byte, any) error
 }
 
 // BindingUri adds BindUri method to Binding. BindUri is similar with Bind,
 // but it reads the Params.
-type BindingUri interface {
+type BindingUri interface { //nolint:revive // public API: renaming would break users
 	Name() string
 	BindUri(map[string][]string, any) error
 }
