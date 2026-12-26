@@ -185,20 +185,35 @@ func tryToSetValue(
 		if k, v := head(opt, "="); k == "default" {
 			setOpt.isDefaultExists = true
 			setOpt.defaultValue = v
-
-			// convert semicolon-separated default values to csv-separated values for processing in setByForm
-			if field.Type.Kind() == reflect.Slice || field.Type.Kind() == reflect.Array {
-				cfTag := field.Tag.Get("collection_format")
-				if cfTag == "" || cfTag == "multi" || cfTag == "csv" {
-					setOpt.defaultValue = strings.ReplaceAll(v, ";", ",")
-				}
-			}
 		} else if k, v = head(opt, "="); k == "parser" {
 			setOpt.parser = v
 		}
 	}
 
+	// convert semicolon-separated default values to csv-separated values for processing in setByForm
+	if setOpt.isDefaultExists && (value.Kind() == reflect.Slice || value.Kind() == reflect.Array) {
+		cfTag := field.Tag.Get("collection_format")
+		// a pointer to a type with its own unmarshaler receives the default value as written
+		isCustomPtr := field.Type.Kind() == reflect.Pointer &&
+			hasCustomUnmarshaler(value, setOpt.parser)
+		if !isCustomPtr && (cfTag == "" || cfTag == "multi" || cfTag == "csv") {
+			setOpt.defaultValue = strings.ReplaceAll(setOpt.defaultValue, ";", ",")
+		}
+	}
+
 	return setter.TrySet(value, field, tagValue, setOpt)
+}
+
+// hasCustomUnmarshaler reports whether setByForm hands the raw value to the type's own unmarshaler.
+func hasCustomUnmarshaler(value reflect.Value, parser string) bool {
+	ptr := value.Addr().Interface()
+	if parser == "encoding.TextUnmarshaler" {
+		if _, ok := ptr.(encoding.TextUnmarshaler); ok {
+			return true
+		}
+	}
+	_, ok := ptr.(BindUnmarshaler)
+	return ok
 }
 
 // BindUnmarshaler is the interface used to wrap the UnmarshalParam method.
