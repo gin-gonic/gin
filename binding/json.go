@@ -40,6 +40,13 @@ func (jsonBinding) Bind(req *http.Request, obj any) error {
 }
 
 func (jsonBinding) BindBody(body []byte, obj any) error {
+	// UseNumber and DisallowUnknownFields are only available on the Decoder.
+	if !EnableDecoderUseNumber && !EnableDecoderDisallowUnknownFields {
+		if err := json.API.Unmarshal(body, obj); err == nil {
+			return validate(obj)
+		}
+	}
+	// Fallback: same leniency (trailing data) and same errors as before.
 	return decodeJSON(bytes.NewReader(body), obj)
 }
 
