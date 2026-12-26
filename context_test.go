@@ -817,7 +817,14 @@ func TestContextCopyCopiesSameSite(t *testing.T) {
 	// left at SameSiteDefaultMode takes the context's mode).
 	rec2 := httptest.NewRecorder()
 	cp.writermem.ResponseWriter = rec2
-	cp.SetCookieData(&http.Cookie{Name: "session", Value: "abc", MaxAge: 100, SameSite: http.SameSiteDefaultMode})
+	cp.SetCookieData(
+		&http.Cookie{
+			Name:     "session",
+			Value:    "abc",
+			MaxAge:   100,
+			SameSite: http.SameSiteDefaultMode,
+		},
+	)
 	assert.Contains(t, rec2.Header().Get("Set-Cookie"), "SameSite=Lax")
 }
 
