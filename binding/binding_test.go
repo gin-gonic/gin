@@ -515,7 +515,11 @@ func TestBindingMapPointer(t *testing.T) {
 				{
 					"initialized string slice map",
 					&map[string][]string{"foo": {"stale"}, "keep": {"value"}},
-					&map[string][]string{"foo": {"first", "last"}, "empty": {""}, "keep": {"value"}},
+					&map[string][]string{
+						"foo":   {"first", "last"},
+						"empty": {""},
+						"keep":  {"value"},
+					},
 				},
 			}
 			for _, tt := range tests {
