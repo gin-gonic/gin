@@ -301,9 +301,12 @@ func setByForm(
 		return false, nil
 	}
 
+	// A lone empty value, as in "?ids=", counts as missing for slices and arrays with a default.
+	useDefault := len(vs) == 0 || (opt.isDefaultExists && len(vs) == 1 && vs[0] == "")
+
 	switch value.Kind() {
 	case reflect.Slice:
-		if len(vs) == 0 {
+		if useDefault {
 			if !opt.isDefaultExists {
 				return false, nil
 			}
@@ -328,7 +331,7 @@ func setByForm(
 
 		return true, setSlice(vs, value, field, opt)
 	case reflect.Array:
-		if len(vs) == 0 {
+		if useDefault {
 			if !opt.isDefaultExists {
 				return false, nil
 			}
