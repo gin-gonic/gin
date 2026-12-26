@@ -680,6 +680,8 @@ func getMapFromFormData(m map[string][]string, key string) (map[string]string, b
 	d := make(map[string]string)
 	found := false
 	keyLen := len(key)
+	// picked records which nested key, such as "key[subkey][x]", each value came from.
+	var picked map[string]string
 
 	for k, v := range m {
 		if len(k) < keyLen+3 { // key + "[" + at least one char + "]"
@@ -690,10 +692,28 @@ func getMapFromFormData(m map[string][]string, key string) (map[string]string, b
 			continue
 		}
 
-		if subKey, _, ok := strings.Cut(k[keyLen+1:], "]"); ok && subKey != "" {
-			found = true
-			d[subKey] = v[0]
+		subKey, rest, ok := strings.Cut(k[keyLen+1:], "]")
+		if !ok || subKey == "" {
+			continue
 		}
+
+		if rest != "" {
+			// Several keys can map to one sub key and map iteration order is random.
+			// "key[subkey]" wins over nested keys, then the smallest nested key.
+			if _, exact := m[k[:keyLen+len(subKey)+2]]; exact {
+				continue
+			}
+			if prev, seen := picked[subKey]; seen && prev < k {
+				continue
+			}
+			if picked == nil {
+				picked = make(map[string]string)
+			}
+			picked[subKey] = k
+		}
+
+		found = true
+		d[subKey] = v[0]
 	}
 
 	return d, found
