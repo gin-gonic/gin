@@ -15,10 +15,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TODO
-// func (w *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-// func (w *responseWriter) CloseNotify() <-chan bool {
-// func (w *responseWriter) Flush() {
+// TestResponseWriterFlushWithFlusher verifies Flush() calls the underlying Flusher.
+func TestResponseWriterFlushWithFlusher(t *testing.T) {
+	testWriter := httptest.NewRecorder()
+	writer := &responseWriter{ResponseWriter: testWriter}
+	writer.Flush()
+	assert.True(t, testWriter.Flushed)
+}
+
+// TestResponseWriterFlushWithNonFlusher verifies Flush() is a no-op
+// when the underlying ResponseWriter does not implement http.Flusher.
+// Guards against the panic reported in https://github.com/gin-gonic/gin/issues/4460
+func TestResponseWriterFlushWithNonFlusher(t *testing.T) {
+	nonFlusher := &nonFlusherWriter{header: http.Header{}}
+	writer := &responseWriter{ResponseWriter: nonFlusher}
+	require.NotPanics(t, func() {
+		writer.Flush()
+	})
+}
+
+// nonFlusherWriter is a minimal http.ResponseWriter that does NOT implement http.Flusher.
+type nonFlusherWriter struct {
+	header http.Header
+}
+
+func (w *nonFlusherWriter) Header() http.Header         { return w.header }
+func (w *nonFlusherWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (w *nonFlusherWriter) WriteHeader(code int)        {}
 
 var (
 	_ ResponseWriter      = &responseWriter{}
@@ -184,20 +207,36 @@ func TestResponseWriterHijackAfterWrite(t *testing.T) {
 			require.NoError(t, tc.action(w), "unexpected error during pre-hijack action")
 
 			// Check state before hijacking
-			assert.Equal(t, tc.expectWrittenBeforeHijack, w.Written(), "unexpected w.Written() state before hijack")
+			assert.Equal(
+				t,
+				tc.expectWrittenBeforeHijack,
+				w.Written(),
+				"unexpected w.Written() state before hijack",
+			)
 
 			// Attempt to hijack
 			_, _, hijackErr := w.Hijack()
 
 			// Check results
 			require.ErrorIs(t, hijackErr, tc.expectError, "unexpected error from Hijack()")
-			assert.Equal(t, tc.expectHijackSuccess, hijacker.hijacked, "unexpected hijacker.hijacked state")
-			assert.Equal(t, tc.expectWrittenAfterHijack, w.Written(), "unexpected w.Written() state after hijack")
+			assert.Equal(
+				t,
+				tc.expectHijackSuccess,
+				hijacker.hijacked,
+				"unexpected hijacker.hijacked state",
+			)
+			assert.Equal(
+				t,
+				tc.expectWrittenAfterHijack,
+				w.Written(),
+				"unexpected w.Written() state after hijack",
+			)
 		})
 	}
 }
 
-// Test: WebSocket compatibility - allow hijack after WriteHeaderNow(), but block after body data.
+// TestResponseWriterHijackAfterWriteHeaderNow verifies that hijacking is allowed after
+// WriteHeaderNow but blocked after body data is written.
 func TestResponseWriterHijackAfterWriteHeaderNow(t *testing.T) {
 	tests := []struct {
 		name                      string
@@ -240,7 +279,12 @@ func TestResponseWriterHijackAfterWriteHeaderNow(t *testing.T) {
 
 			require.NoError(t, tc.action(w), "unexpected error during pre-hijack action")
 
-			assert.Equal(t, tc.expectWrittenBeforeHijack, w.Written(), "unexpected w.Written() state before hijack")
+			assert.Equal(
+				t,
+				tc.expectWrittenBeforeHijack,
+				w.Written(),
+				"unexpected w.Written() state before hijack",
+			)
 
 			_, _, hijackErr := w.Hijack()
 
@@ -249,8 +293,18 @@ func TestResponseWriterHijackAfterWriteHeaderNow(t *testing.T) {
 			} else {
 				require.ErrorIs(t, hijackErr, tc.expectError, "unexpected error from Hijack()")
 			}
-			assert.Equal(t, tc.expectHijackSuccess, hijacker.hijacked, "unexpected hijacker.hijacked state")
-			assert.Equal(t, tc.expectWrittenAfterHijack, w.Written(), "unexpected w.Written() state after hijack")
+			assert.Equal(
+				t,
+				tc.expectHijackSuccess,
+				hijacker.hijacked,
+				"unexpected hijacker.hijacked state",
+			)
+			assert.Equal(
+				t,
+				tc.expectWrittenAfterHijack,
+				w.Written(),
+				"unexpected w.Written() state after hijack",
+			)
 		})
 	}
 }
@@ -268,6 +322,7 @@ func TestResponseWriterFlush(t *testing.T) {
 	// should return 500
 	resp, err := http.Get(testServer.URL)
 	require.NoError(t, err)
+	defer resp.Body.Close()
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 }
 

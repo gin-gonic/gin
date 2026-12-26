@@ -161,7 +161,8 @@ func (w *errorWriter) WriteHeader(statusCode int) {
 
 func (w *errorWriter) Write(buf []byte) (int, error) {
 	w.writeCount++
-	if (w.bufString != "" && string(buf) == w.bufString) || (w.ErrThreshold > 0 && w.writeCount >= w.ErrThreshold) {
+	if (w.bufString != "" && string(buf) == w.bufString) ||
+		(w.ErrThreshold > 0 && w.writeCount >= w.ErrThreshold) {
 		return 0, errors.New(`write error`)
 	}
 	if w.ResponseRecorder == nil {
@@ -250,7 +251,11 @@ func TestRenderAsciiJSON(t *testing.T) {
 	err := (AsciiJSON{data1}).Render(w1)
 
 	require.NoError(t, err)
-	assert.JSONEq(t, "{\"lang\":\"GO\\u8bed\\u8a00\",\"tag\":\"\\u003cbr\\u003e\"}", w1.Body.String())
+	assert.JSONEq(
+		t,
+		"{\"lang\":\"GO\\u8bed\\u8a00\",\"tag\":\"\\u003cbr\\u003e\"}",
+		w1.Body.String(),
+	)
 	assert.Equal(t, "application/json", w1.Header().Get("Content-Type"))
 
 	w2 := httptest.NewRecorder()
@@ -283,7 +288,7 @@ func TestRenderPureJSON(t *testing.T) {
 
 type xmlmap map[string]any
 
-// Allows type H to be used with xml.Marshal
+// MarshalXML allows xmlmap to be used with xml.Marshal.
 func (h xmlmap) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	start.Name = xml.Name{
 		Space: "",
@@ -331,7 +336,7 @@ b:
 
 type fail struct{}
 
-// Hook MarshalYAML
+// MarshalYAML returns an error for YAML rendering failure tests.
 func (ft *fail) MarshalYAML() (any, error) {
 	return nil, errors.New("fail")
 }
@@ -630,6 +635,16 @@ func TestRenderHTMLTemplate(t *testing.T) {
 	assert.Equal(t, "text/html; charset=utf-8", w.Header().Get("Content-Type"))
 }
 
+func TestRenderHTMLWithoutTemplate(t *testing.T) {
+	w := httptest.NewRecorder()
+
+	err := (HTML{}).Render(w)
+
+	require.EqualError(t, err, "html renderer is not configured")
+	assert.Empty(t, w.Body.String())
+	assert.Equal(t, "text/html; charset=utf-8", w.Header().Get("Content-Type"))
+}
+
 func TestRenderHTMLTemplateEmptyName(t *testing.T) {
 	w := httptest.NewRecorder()
 	templ := template.Must(template.New("").Parse(`Hello {{.name}}`))
@@ -723,7 +738,9 @@ func TestRenderHTMLDebugPanics(t *testing.T) {
 
 func TestRenderHTMLTemplateError(t *testing.T) {
 	w := httptest.NewRecorder()
-	templ := template.Must(template.New("t").Parse(`Hello {{if .name}}{{.name.DoesNotExist}}{{end}}`))
+	templ := template.Must(
+		template.New("t").Parse(`Hello {{if .name}}{{.name.DoesNotExist}}{{end}}`),
+	)
 
 	htmlRender := HTMLProduction{Template: templ}
 	instance := htmlRender.Instance("t", map[string]any{

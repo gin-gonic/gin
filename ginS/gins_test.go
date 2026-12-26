@@ -8,14 +8,28 @@ import (
 	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 )
 
+// initialMode is the mode gin selected in its own init. Package-level variables
+// are set before the init below runs, so it is not affected by SetMode.
+var initialMode = gin.Mode()
+
 func init() {
 	gin.SetMode(gin.TestMode)
+}
+
+// See https://github.com/gin-gonic/gin/issues/3134
+func TestDefaultModeUnderGoTest(t *testing.T) {
+	if mode := os.Getenv(gin.EnvGinMode); mode != "" {
+		t.Skipf("%s is set to %q", gin.EnvGinMode, mode)
+	}
+
+	assert.Equal(t, gin.TestMode, initialMode)
 }
 
 func TestGET(t *testing.T) {
@@ -29,6 +43,19 @@ func TestGET(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "test", w.Body.String())
+}
+
+func TestQUERY(t *testing.T) {
+	QUERY("/query", func(c *gin.Context) {
+		c.String(http.StatusOK, "query")
+	})
+
+	req := httptest.NewRequest(gin.MethodQuery, "/query", nil)
+	w := httptest.NewRecorder()
+	engine().ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "query", w.Body.String())
 }
 
 func TestPOST(t *testing.T) {
