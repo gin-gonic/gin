@@ -24,6 +24,8 @@ var EnableDecoderUseNumber = false
 // keys which do not match any non-ignored, exported fields in the destination.
 var EnableDecoderDisallowUnknownFields = false
 
+var errInvalidRequest = errors.New("invalid request")
+
 type jsonBinding struct{}
 
 func (jsonBinding) Name() string {
@@ -32,7 +34,7 @@ func (jsonBinding) Name() string {
 
 func (jsonBinding) Bind(req *http.Request, obj any) error {
 	if req == nil || req.Body == nil {
-		return errors.New("invalid request")
+		return errInvalidRequest
 	}
 	return decodeJSON(req.Body, obj)
 }
