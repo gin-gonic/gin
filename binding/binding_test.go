@@ -1510,6 +1510,18 @@ func (f *failRead) Close() error {
 	return nil
 }
 
+func TestPlainBindBodyDoesNotRetainInput(t *testing.T) {
+	body := []byte("alice")
+	var text string
+	var raw []byte
+	require.NoError(t, Plain.BindBody(body, &text))
+	require.NoError(t, Plain.BindBody(body, &raw))
+
+	copy(body, "carol")
+	assert.Equal(t, "alice", text)
+	assert.Equal(t, "alice", string(raw))
+}
+
 func TestPlainBinding(t *testing.T) {
 	p := Plain
 	assert.Equal(t, "plain", p.Name())

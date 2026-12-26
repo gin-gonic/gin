@@ -3264,6 +3264,23 @@ func TestContextShouldBindBodyWithTOML(t *testing.T) {
 	}
 }
 
+func TestContextShouldBindBodyWithPlainPreservesCachedBody(t *testing.T) {
+	const body = `{"name":"alice"}`
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+
+	var raw []byte
+	require.NoError(t, c.ShouldBindBodyWithPlain(&raw))
+	require.JSONEq(t, body, string(raw))
+	copy(raw, `{"name":"*****"}`)
+
+	var user struct {
+		Name string `json:"name"`
+	}
+	require.NoError(t, c.ShouldBindBodyWithJSON(&user))
+	assert.Equal(t, "alice", user.Name)
+}
+
 func TestContextShouldBindBodyWithPlain(t *testing.T) {
 	for _, tt := range []struct {
 		name        string
