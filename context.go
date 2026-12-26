@@ -15,6 +15,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1014,40 +1015,61 @@ func (c *Context) ClientIP() string {
 		}
 	}
 
-	trusted, remoteIP := c.trustedProxy()
+	trusted, remoteIP, remoteIPStr := c.trustedProxy()
 
-	if trusted && c.engine.ForwardedByClientIP && c.engine.RemoteIPHeaders != nil {
+	if trusted && c.engine.ForwardedByClientIP && len(c.Request.Header) > 0 &&
+		c.engine.RemoteIPHeaders != nil {
 		for _, headerName := range c.engine.RemoteIPHeaders {
-			headerValue := strings.Join(c.Request.Header.Values(headerName), ",")
+			values := c.Request.Header.Values(headerName)
+			if len(values) == 0 {
+				continue
+			}
+			var headerValue string
+			if len(values) == 1 {
+				headerValue = values[0]
+			} else {
+				headerValue = strings.Join(values, ",")
+			}
 			ip, valid := c.engine.validateHeader(headerValue)
 			if valid {
 				return ip
 			}
 		}
 	}
-	if remoteIP == nil {
+	if !remoteIP.IsValid() {
 		return ""
 	}
-	return remoteIP.String()
+	if remoteIP.Is4() {
+		return remoteIPStr
+	}
+	return remoteIP.Unmap().String()
 }
 
 // trustedProxy reports whether forwarded headers may be trusted.
-func (c *Context) trustedProxy() (trusted bool, remoteIP net.IP) {
+func (c *Context) trustedProxy() (trusted bool, remoteIP netip.Addr, remoteIPStr string) {
 	localAddr, ok := c.Request.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	if ok && strings.HasPrefix(localAddr.Network(), "unix") {
-		return true, nil
+		return true, netip.Addr{}, ""
 	}
-	remoteIP = net.ParseIP(c.RemoteIP())
-	if remoteIP == nil {
-		return false, nil
+	ipStr := c.RemoteIP()
+	if ipStr == "" {
+		return false, netip.Addr{}, ""
+	}
+	addr, err := netip.ParseAddr(ipStr)
+	if err != nil {
+		return false, netip.Addr{}, ""
 	}
 	// A Context built without an engine has no trusted proxies.
-	return c.engine != nil && c.engine.isTrustedProxy(remoteIP), remoteIP
+	return c.engine != nil && c.engine.isTrustedProxy(addr), addr, ipStr
 }
 
 // RemoteIP parses the IP from Request.RemoteAddr, normalizes and returns the IP (without the port).
 func (c *Context) RemoteIP() string {
-	ip, _, err := net.SplitHostPort(strings.TrimSpace(c.Request.RemoteAddr))
+	addr := strings.TrimSpace(c.Request.RemoteAddr)
+	if addr == "" {
+		return ""
+	}
+	ip, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return ""
 	}
@@ -1079,7 +1101,7 @@ func (c *Context) Scheme() string {
 	if c.Request.TLS != nil {
 		return "https"
 	}
-	if trusted, _ := c.trustedProxy(); !trusted {
+	if trusted, _, _ := c.trustedProxy(); !trusted {
 		return "http"
 	}
 	// The last value is the one added by the nearest proxy.

@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -3691,9 +3692,10 @@ func TestRemoteIPFail(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
 	c.Request.RemoteAddr = "[:::]:80"
-	ip := net.ParseIP(c.RemoteIP())
+	ip, err := netip.ParseAddr(c.RemoteIP())
 	trust := c.engine.isTrustedProxy(ip)
-	assert.Nil(t, ip)
+	require.Error(t, err)
+	assert.False(t, ip.IsValid())
 	assert.False(t, trust)
 }
 
@@ -4457,4 +4459,19 @@ func TestWildcardParamUnicodeConcurrency(t *testing.T) {
 	wg.Wait()
 
 	assert.Empty(t, errs)
+}
+
+func TestContextClientIPRemoteAddrBranches(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	require.NoError(t, c.engine.SetTrustedProxies(nil))
+
+	c.Request.RemoteAddr = ""
+	assert.Empty(t, c.ClientIP())
+
+	c.Request.RemoteAddr = "abc:80"
+	assert.Empty(t, c.ClientIP())
+
+	c.Request.RemoteAddr = "[2001:db8::1]:80"
+	assert.Equal(t, "2001:db8::1", c.ClientIP())
 }
