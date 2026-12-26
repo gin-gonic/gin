@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin/internal/bytesconv"
@@ -134,9 +135,12 @@ const (
 type Engine struct {
 	RouterGroup
 
-	// routeTreesUpdated ensures that the initialization or update of the route trees
-	// (used for routing HTTP requests) happens only once, even if called multiple times concurrently.
-	routeTreesUpdated sync.Once
+	// routeTreesNeedUpdate indicates whether any registered route contains an escaped colon
+	// that still needs to be normalized by updateRouteTrees.
+	routeTreesNeedUpdate atomic.Bool
+
+	// updateTreesMu serializes route tree normalization in ensureRouteTreesUpdated.
+	updateTreesMu sync.Mutex
 
 	// RedirectTrailingSlash enables automatic redirection if the current route can't be matched but a
 	// handler for the path with (without) the trailing slash exists.
@@ -461,6 +465,9 @@ func (engine *Engine) addRoute(method, path string, handlers HandlersChain) {
 		engine.trees = append(engine.trees, methodTree{method: method, root: root})
 	}
 	root.addRoute(path, handlers)
+	if strings.Contains(path, escapedColon) {
+		engine.routeTreesNeedUpdate.Store(true)
+	}
 
 	if paramsCount := countParams(path); paramsCount > engine.maxParams {
 		engine.maxParams = paramsCount
@@ -604,6 +611,18 @@ func (engine *Engine) updateRouteTrees() {
 	for _, tree := range engine.trees {
 		updateRouteTree(tree.root)
 	}
+	engine.routeTreesNeedUpdate.Store(false)
+}
+
+func (engine *Engine) ensureRouteTreesUpdated() {
+	if !engine.routeTreesNeedUpdate.Load() {
+		return
+	}
+	engine.updateTreesMu.Lock()
+	defer engine.updateTreesMu.Unlock()
+	if engine.routeTreesNeedUpdate.Load() {
+		engine.updateRouteTrees()
+	}
 }
 
 // parseIP parse a string representation of an IP and returns a net.IP with the
@@ -635,7 +654,7 @@ func (engine *Engine) Run(addr ...string) (err error) {
 				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
 		)
 	}
-	engine.updateRouteTrees()
+	engine.ensureRouteTreesUpdated()
 	address := resolveAddress(addr)
 	debugPrint("Listening and serving HTTP on %s\n", address)
 	server := &http.Server{ // #nosec G112
@@ -660,6 +679,7 @@ func (engine *Engine) RunTLS(addr, certFile, keyFile string) (err error) {
 				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
 		)
 	}
+	engine.ensureRouteTreesUpdated()
 
 	server := &http.Server{ // #nosec G112
 		Addr:              addr,
@@ -683,6 +703,7 @@ func (engine *Engine) RunUnix(file string) (err error) {
 				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
 		)
 	}
+	engine.ensureRouteTreesUpdated()
 
 	listener, err := net.Listen("unix", file)
 	if err != nil {
@@ -736,6 +757,7 @@ func (engine *Engine) RunQUIC(addr, certFile, keyFile string) (err error) {
 				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
 		)
 	}
+	engine.ensureRouteTreesUpdated()
 
 	err = http3.ListenAndServeQUIC(addr, certFile, keyFile, engine.Handler())
 	return err
@@ -756,6 +778,7 @@ func (engine *Engine) RunListener(listener net.Listener) (err error) {
 				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
 		)
 	}
+	engine.ensureRouteTreesUpdated()
 
 	server := &http.Server{ // #nosec G112
 		Handler:           engine.Handler(),
@@ -767,9 +790,7 @@ func (engine *Engine) RunListener(listener net.Listener) (err error) {
 
 // ServeHTTP conforms to the http.Handler interface.
 func (engine *Engine) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	engine.routeTreesUpdated.Do(func() {
-		engine.updateRouteTrees()
-	})
+	engine.ensureRouteTreesUpdated()
 
 	c := engine.pool.Get().(*Context)
 	c.writermem.reset(w)
