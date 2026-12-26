@@ -32,9 +32,9 @@ const (
 )
 
 // defaultReadHeaderTimeout is the default ReadHeaderTimeout applied to the
-// http.Server created by Run, RunTLS and RunListener. It protects against
-// slowloris-style resource exhaustion when the caller does not configure a
-// custom http.Server.
+// http.Server created by Run, RunTLS, RunUnix and RunListener. It protects
+// against slowloris-style resource exhaustion when the caller does not configure
+// a custom http.Server.
 const defaultReadHeaderTimeout = 10 * time.Second
 
 var (
@@ -210,7 +210,7 @@ type Engine struct {
 	MaxMultipartMemory int64
 
 	// ReadHeaderTimeout is the maximum duration allowed for reading the request
-	// headers by the http.Server created through Run, RunTLS and RunListener.
+	// headers by the http.Server created through Run, RunTLS, RunUnix and RunListener.
 	// If zero or negative, a default of 10 seconds is used. Set to a positive
 	// value to customize, or use a custom http.Server directly to disable it.
 	ReadHeaderTimeout time.Duration
@@ -512,7 +512,8 @@ func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
 
 			switch len(ip) {
 			case net.IPv4len:
-				trustedProxy += "/32"
+				// use ip.String() so that "::ffff:a.b.c.d" does not become an IPv6 /32
+				trustedProxy = ip.String() + "/32"
 			case net.IPv6len:
 				trustedProxy += "/128"
 			}
@@ -526,14 +527,13 @@ func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
 	return cidr, nil
 }
 
-// SetTrustedProxies set a list of network origins (IPv4 addresses,
-// IPv4 CIDRs, IPv6 addresses or IPv6 CIDRs) from which to trust
-// request's headers that contain alternative client IP when
-// `(*gin.Engine).ForwardedByClientIP` is `true`. `TrustedProxies`
-// feature is enabled by default, and it also trusts all proxies
-// by default. If you want to disable this feature, use
-// Engine.SetTrustedProxies(nil), then Context.ClientIP() will
-// return the remote address directly.
+// SetTrustedProxies sets a list of network origins (IPv4 addresses,
+// IPv4 CIDRs, IPv6 addresses or IPv6 CIDRs) from which to trust request
+// headers that contain the original client IP (when ForwardedByClientIP is
+// true) or request scheme (Context.Scheme). TrustedProxies is enabled by
+// default and trusts all proxies by default, which is not safe. Use
+// Engine.SetTrustedProxies(nil) to disable header trust. Trusted proxies must
+// overwrite X-Forwarded-Proto and remove the other scheme headers.
 func (engine *Engine) SetTrustedProxies(trustedProxies []string) error {
 	engine.trustedProxies = trustedProxies
 	return engine.parseTrustedProxies()
@@ -692,7 +692,8 @@ func (engine *Engine) RunUnix(file string) (err error) {
 	defer os.Remove(file)
 
 	server := &http.Server{ // #nosec G112
-		Handler: engine.Handler(),
+		Handler:           engine.Handler(),
+		ReadHeaderTimeout: engine.getReadHeaderTimeout(),
 	}
 	err = server.Serve(listener)
 	return err
