@@ -10,17 +10,16 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync/atomic"
 )
 
-const ginSupportMinGoVer = 25
+const ginSupportMinGoVer = 26
 
 var runtimeVersion = runtime.Version()
 
 // IsDebugging returns true if the framework is running in debug mode.
 // Use SetMode(gin.ReleaseMode) to disable debug mode.
 func IsDebugging() bool {
-	return atomic.LoadInt32(&ginMode) == debugCode
+	return ginMode.Load() == debugCode
 }
 
 // DebugPrintRouteFunc indicates debug log output format.
@@ -86,7 +85,7 @@ func getMinVer(v string) (uint64, error) {
 
 func debugPrintWARNINGDefault() {
 	if v, e := getMinVer(runtimeVersion); e == nil && v < ginSupportMinGoVer {
-		debugPrint(`[WARNING] Now Gin requires Go 1.25+.
+		debugPrint(`[WARNING] Now Gin requires Go 1.26+.
 
 `)
 	}
