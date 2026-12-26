@@ -193,10 +193,9 @@ func tryToSetValue(
 	// convert semicolon-separated default values to csv-separated values for processing in setByForm
 	if setOpt.isDefaultExists && (value.Kind() == reflect.Slice || value.Kind() == reflect.Array) {
 		cfTag := field.Tag.Get("collection_format")
-		// a pointer to a type with its own unmarshaler receives the default value as written
-		isCustomPtr := field.Type.Kind() == reflect.Pointer &&
-			hasCustomUnmarshaler(value, setOpt.parser)
-		if !isCustomPtr && (cfTag == "" || cfTag == "multi" || cfTag == "csv") {
+		// A collection with its own unmarshaler receives the default value as written.
+		if (cfTag == "" || cfTag == "multi" || cfTag == "csv") &&
+			!hasCustomUnmarshaler(value, setOpt.parser) {
 			setOpt.defaultValue = strings.ReplaceAll(setOpt.defaultValue, ";", ",")
 		}
 	}
