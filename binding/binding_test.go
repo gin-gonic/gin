@@ -185,6 +185,32 @@ func TestBindingJSONNilBody(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestBindingNilRequestAndBody(t *testing.T) {
+	binders := []Binding{
+		JSON,
+		XML,
+		YAML,
+		TOML,
+		ProtoBuf,
+		BSON,
+		Plain,
+	}
+	for _, b := range binders {
+		t.Run(b.Name()+"/nil request", func(t *testing.T) {
+			var obj FooStruct
+			err := b.Bind(nil, &obj)
+			require.EqualError(t, err, "invalid request")
+		})
+		t.Run(b.Name()+"/nil body", func(t *testing.T) {
+			var obj FooStruct
+			req, err := http.NewRequest(http.MethodPost, "/", nil)
+			require.NoError(t, err)
+			err = b.Bind(req, &obj)
+			require.EqualError(t, err, "invalid request")
+		})
+	}
+}
+
 func TestBindingJSON(t *testing.T) {
 	testBodyBinding(t,
 		JSON, "json",
@@ -1526,7 +1552,7 @@ func TestPlainBinding(t *testing.T) {
 
 	var i int
 	req = requestWithBody(http.MethodPost, "/", "test fail")
-	require.Error(t, p.Bind(req, &i))
+	require.EqualError(t, p.Bind(req, &i), "type (*int) unknown type")
 
 	req = requestWithBody(http.MethodPost, "/", "")
 	req.Body = &failRead{}
