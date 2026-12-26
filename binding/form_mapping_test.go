@@ -1238,6 +1238,19 @@ func TestMappingPointerCustomUnmarshalerKeepsRawDefault(t *testing.T) {
 	assert.Equal(t, &semicolonTextList{"a", "b"}, s.Text)
 }
 
+func TestMappingCustomUnmarshalerKeepsRawDefault(t *testing.T) {
+	var s struct {
+		Param    semicolonParamList `form:",default=a;b"`
+		ParamCsv semicolonParamList `form:",default=a;b" collection_format:"csv"`
+		Text     semicolonTextList  `form:",default=a;b,parser=encoding.TextUnmarshaler" collection_format:"multi"`
+	}
+	require.NoError(t, mappingByPtr(&s, formSource{}, "form"))
+
+	assert.Equal(t, semicolonParamList{"a", "b"}, s.Param)
+	assert.Equal(t, semicolonParamList{"a", "b"}, s.ParamCsv)
+	assert.Equal(t, semicolonTextList{"a", "b"}, s.Text)
+}
+
 type recursiveNode struct {
 	Name   string `form:"name"`
 	Parent *recursiveNode
