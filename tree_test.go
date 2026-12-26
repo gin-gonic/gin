@@ -1541,7 +1541,10 @@ func TestTreeSkippedNodesDynamicGrowth(t *testing.T) {
 		t.Fatalf("expected empty fullPath, got %q", val.fullPath)
 	}
 	if cap(*c.skippedNodes) < 5 {
-		t.Fatalf("expected skippedNodes capacity to grow to at least 5, got %d", cap(*c.skippedNodes))
+		t.Fatalf(
+			"expected skippedNodes capacity to grow to at least 5, got %d",
+			cap(*c.skippedNodes),
+		)
 	}
 
 	// Verify backtracking resolves a matching wildcard branch and populates nodeValue fields.
