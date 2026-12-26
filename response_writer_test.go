@@ -210,15 +210,30 @@ func TestResponseWriterHijackAfterWrite(t *testing.T) {
 			require.NoError(t, tc.action(w), "unexpected error during pre-hijack action")
 
 			// Check state before hijacking
-			assert.Equal(t, tc.expectWrittenBeforeHijack, w.Written(), "unexpected w.Written() state before hijack")
+			assert.Equal(
+				t,
+				tc.expectWrittenBeforeHijack,
+				w.Written(),
+				"unexpected w.Written() state before hijack",
+			)
 
 			// Attempt to hijack
 			_, _, hijackErr := w.Hijack()
 
 			// Check results
 			require.ErrorIs(t, hijackErr, tc.expectError, "unexpected error from Hijack()")
-			assert.Equal(t, tc.expectHijackSuccess, hijacker.hijacked, "unexpected hijacker.hijacked state")
-			assert.Equal(t, tc.expectWrittenAfterHijack, w.Written(), "unexpected w.Written() state after hijack")
+			assert.Equal(
+				t,
+				tc.expectHijackSuccess,
+				hijacker.hijacked,
+				"unexpected hijacker.hijacked state",
+			)
+			assert.Equal(
+				t,
+				tc.expectWrittenAfterHijack,
+				w.Written(),
+				"unexpected w.Written() state after hijack",
+			)
 		})
 	}
 }
@@ -267,7 +282,12 @@ func TestResponseWriterHijackAfterWriteHeaderNow(t *testing.T) {
 
 			require.NoError(t, tc.action(w), "unexpected error during pre-hijack action")
 
-			assert.Equal(t, tc.expectWrittenBeforeHijack, w.Written(), "unexpected w.Written() state before hijack")
+			assert.Equal(
+				t,
+				tc.expectWrittenBeforeHijack,
+				w.Written(),
+				"unexpected w.Written() state before hijack",
+			)
 
 			_, _, hijackErr := w.Hijack()
 
@@ -276,8 +296,18 @@ func TestResponseWriterHijackAfterWriteHeaderNow(t *testing.T) {
 			} else {
 				require.ErrorIs(t, hijackErr, tc.expectError, "unexpected error from Hijack()")
 			}
-			assert.Equal(t, tc.expectHijackSuccess, hijacker.hijacked, "unexpected hijacker.hijacked state")
-			assert.Equal(t, tc.expectWrittenAfterHijack, w.Written(), "unexpected w.Written() state after hijack")
+			assert.Equal(
+				t,
+				tc.expectHijackSuccess,
+				hijacker.hijacked,
+				"unexpected hijacker.hijacked state",
+			)
+			assert.Equal(
+				t,
+				tc.expectWrittenAfterHijack,
+				w.Written(),
+				"unexpected w.Written() state after hijack",
+			)
 		})
 	}
 }
@@ -295,6 +325,7 @@ func TestResponseWriterFlush(t *testing.T) {
 	// should return 500
 	resp, err := http.Get(testServer.URL)
 	require.NoError(t, err)
+	defer resp.Body.Close()
 	assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 }
 
