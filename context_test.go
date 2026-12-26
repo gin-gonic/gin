@@ -326,7 +326,7 @@ func TestContextReset(t *testing.T) {
 	c.index = 2
 	c.Writer = &responseWriter{ResponseWriter: httptest.NewRecorder()}
 	c.Params = Params{Param{}}
-	c.Error(errors.New("test")) //nolint: errcheck
+	c.Error(errors.New("test"))
 	c.Set("foo", "bar")
 	c.reset()
 
@@ -709,6 +709,27 @@ func TestContextGetStringMapStringSlice(t *testing.T) {
 	assert.Equal(t, []string{"foo"}, c.GetStringMapStringSlice("map")["foo"])
 }
 
+func TestCopyConcurrentWithSet(t *testing.T) {
+	c := &Context{}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := range 100 {
+			c.Set(i, i)
+		}
+	})
+	wg.Go(func() {
+		for range 100 {
+			cp := c.Copy()
+			for k, v := range cp.Keys {
+				if k != v {
+					t.Errorf("copied key %v = %v, want %v", k, v, k)
+				}
+			}
+		}
+	})
+	wg.Wait()
+}
+
 func TestContextCopy(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.index = 2
@@ -785,13 +806,23 @@ func TestContextHandlerName(t *testing.T) {
 
 func TestContextHandlerNames(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
-	c.handlers = HandlersChain{func(c *Context) {}, nil, handlerNameTest, func(c *Context) {}, handlerNameTest2}
+	c.handlers = HandlersChain{
+		func(c *Context) {},
+		nil,
+		handlerNameTest,
+		func(c *Context) {},
+		handlerNameTest2,
+	}
 
 	names := c.HandlerNames()
 
 	assert.Len(t, names, 4)
 	for _, name := range names {
-		assert.Regexp(t, `^(.*/vendor/)?(github\.com/gin-gonic/gin\.){1}(TestContextHandlerNames\.func.*){0,1}(handlerNameTest.*){0,1}`, name)
+		assert.Regexp(
+			t,
+			`^(.*/vendor/)?(github\.com/gin-gonic/gin\.){1}(TestContextHandlerNames\.func.*){0,1}(handlerNameTest.*){0,1}`,
+			name,
+		)
 	}
 }
 
@@ -847,7 +878,9 @@ func TestContextQuery(t *testing.T) {
 }
 
 func TestContextInitQueryCache(t *testing.T) {
-	validURL, err := url.Parse("https://github.com/gin-gonic/gin/pull/3969?key=value&otherkey=othervalue")
+	validURL, err := url.Parse(
+		"https://github.com/gin-gonic/gin/pull/3969?key=value&otherkey=othervalue",
+	)
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -859,7 +892,9 @@ func TestContextInitQueryCache(t *testing.T) {
 			testName: "queryCache should remain unchanged if already not nil",
 			testContext: &Context{
 				queryCache: url.Values{"a": []string{"b"}},
-				Request:    &http.Request{URL: validURL}, // valid request for evidence that values weren't extracted
+				Request: &http.Request{
+					URL: validURL,
+				}, // valid request for evidence that values weren't extracted
 			},
 			expectedQueryCache: url.Values{"a": []string{"b"}},
 		},
@@ -869,14 +904,21 @@ func TestContextInitQueryCache(t *testing.T) {
 			expectedQueryCache: url.Values{},
 		},
 		{
-			testName:           "queryCache should be empty when Request.URL is nil",
-			testContext:        &Context{Request: &http.Request{URL: nil}}, // explicit nil for readability
+			testName: "queryCache should be empty when Request.URL is nil",
+			testContext: &Context{
+				Request: &http.Request{URL: nil},
+			}, // explicit nil for readability
 			expectedQueryCache: url.Values{},
 		},
 		{
-			testName:           "queryCache should be populated when it not yet populated and Request + Request.URL are non nil",
-			testContext:        &Context{Request: &http.Request{URL: validURL}}, // explicit nil for readability
-			expectedQueryCache: url.Values{"key": []string{"value"}, "otherkey": []string{"othervalue"}},
+			testName: "queryCache should be populated when it not yet populated and Request + Request.URL are non nil",
+			testContext: &Context{
+				Request: &http.Request{URL: validURL},
+			}, // explicit nil for readability
+			expectedQueryCache: url.Values{
+				"key":      []string{"value"},
+				"otherkey": []string{"othervalue"},
+			},
 		},
 	}
 
@@ -1097,14 +1139,22 @@ func TestContextSetCookie(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie("user", "gin", 1, "/", "localhost", true, true)
-	assert.Equal(t, "user=gin; Path=/; Domain=localhost; Max-Age=1; HttpOnly; Secure; SameSite=Lax", c.Writer.Header().Get("Set-Cookie"))
+	assert.Equal(
+		t,
+		"user=gin; Path=/; Domain=localhost; Max-Age=1; HttpOnly; Secure; SameSite=Lax",
+		c.Writer.Header().Get("Set-Cookie"),
+	)
 }
 
 func TestContextSetCookiePathEmpty(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie("user", "gin", 1, "", "localhost", true, true)
-	assert.Equal(t, "user=gin; Path=/; Domain=localhost; Max-Age=1; HttpOnly; Secure; SameSite=Lax", c.Writer.Header().Get("Set-Cookie"))
+	assert.Equal(
+		t,
+		"user=gin; Path=/; Domain=localhost; Max-Age=1; HttpOnly; Secure; SameSite=Lax",
+		c.Writer.Header().Get("Set-Cookie"),
+	)
 }
 
 func TestContextGetCookie(t *testing.T) {
@@ -1233,7 +1283,11 @@ func TestContextRenderIndentedJSON(t *testing.T) {
 	c.IndentedJSON(http.StatusCreated, H{"foo": "bar", "bar": "foo", "nested": H{"foo": "bar"}})
 
 	assert.Equal(t, http.StatusCreated, w.Code)
-	assert.JSONEq(t, "{\n    \"bar\": \"foo\",\n    \"foo\": \"bar\",\n    \"nested\": {\n        \"foo\": \"bar\"\n    }\n}", w.Body.String())
+	assert.JSONEq(
+		t,
+		"{\n    \"bar\": \"foo\",\n    \"foo\": \"bar\",\n    \"nested\": {\n        \"foo\": \"bar\"\n    }\n}",
+		w.Body.String(),
+	)
 	assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
 }
 
@@ -1436,7 +1490,11 @@ func TestContextRenderHTML2(t *testing.T) {
 		SetMode(TestMode)
 	})
 
-	assert.Equal(t, "[GIN-debug] [WARNING] Since SetHTMLTemplate() is NOT thread-safe. It should only be called\nat initialization. ie. before any route is registered or the router is listening in a socket:\n\n\trouter := gin.Default()\n\trouter.SetHTMLTemplate(template) // << good place\n\n", re)
+	assert.Equal(
+		t,
+		"[GIN-debug] [WARNING] Since SetHTMLTemplate() is NOT thread-safe. It should only be called\nat initialization. ie. before any route is registered or the router is listening in a socket:\n\n\trouter := gin.Default()\n\trouter.SetHTMLTemplate(template) // << good place\n\n",
+		re,
+	)
 
 	c.HTML(http.StatusCreated, "t", H{"name": "alexandernyquist"})
 
@@ -1602,7 +1660,15 @@ func TestContextRenderSSE(t *testing.T) {
 		"bar": "foo",
 	})
 
-	assert.Equal(t, strings.ReplaceAll(w.Body.String(), " ", ""), strings.ReplaceAll("event:float\ndata:1.5\n\nid:123\ndata:text\n\nevent:chat\ndata:{\"bar\":\"foo\",\"foo\":\"bar\"}\n\n", " ", ""))
+	assert.Equal(
+		t,
+		strings.ReplaceAll(w.Body.String(), " ", ""),
+		strings.ReplaceAll(
+			"event:float\ndata:1.5\n\nid:123\ndata:text\n\nevent:chat\ndata:{\"bar\":\"foo\",\"foo\":\"bar\"}\n\n",
+			" ",
+			"",
+		),
+	)
 }
 
 func TestContextRenderFile(t *testing.T) {
@@ -1644,7 +1710,11 @@ func TestContextRenderAttachment(t *testing.T) {
 
 	assert.Equal(t, 200, w.Code)
 	assert.Contains(t, w.Body.String(), "func New(opts ...OptionFunc) *Engine {")
-	assert.Equal(t, fmt.Sprintf("attachment; filename=\"%s\"", newFilename), w.Header().Get("Content-Disposition"))
+	assert.Equal(
+		t,
+		fmt.Sprintf("attachment; filename=\"%s\"", newFilename),
+		w.Header().Get("Content-Disposition"),
+	)
 }
 
 func TestContextRenderAndEscapeAttachment(t *testing.T) {
@@ -1658,7 +1728,11 @@ func TestContextRenderAndEscapeAttachment(t *testing.T) {
 
 	assert.Equal(t, 200, w.Code)
 	assert.Contains(t, w.Body.String(), "func New(opts ...OptionFunc) *Engine {")
-	assert.Equal(t, fmt.Sprintf("attachment; filename=\"%s\"", actualEscapedResponseFilename), w.Header().Get("Content-Disposition"))
+	assert.Equal(
+		t,
+		fmt.Sprintf("attachment; filename=\"%s\"", actualEscapedResponseFilename),
+		w.Header().Get("Content-Disposition"),
+	)
 }
 
 func TestContextRenderUTF8Attachment(t *testing.T) {
@@ -1671,7 +1745,11 @@ func TestContextRenderUTF8Attachment(t *testing.T) {
 
 	assert.Equal(t, 200, w.Code)
 	assert.Contains(t, w.Body.String(), "func New(opts ...OptionFunc) *Engine {")
-	assert.Equal(t, `attachment; filename*=UTF-8''`+url.QueryEscape(newFilename), w.Header().Get("Content-Disposition"))
+	assert.Equal(
+		t,
+		`attachment; filename*=UTF-8''`+url.QueryEscape(newFilename),
+		w.Header().Get("Content-Disposition"),
+	)
 }
 
 // TestContextRenderYAML tests that the response is serialized as YAML
@@ -1930,7 +2008,8 @@ func TestContextNegotiationFormat(t *testing.T) {
 	c.Request, _ = http.NewRequest(http.MethodPost, "", nil)
 
 	assert.Panics(t, func() { c.NegotiateFormat() })
-	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON, MIMEXML)) //nolint:testifylint
+	//nolint:testifylint // MIMEJSON is a MIME type, not a JSON payload
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON, MIMEXML))
 	assert.Equal(t, MIMEHTML, c.NegotiateFormat(MIMEHTML, MIMEJSON))
 }
 
@@ -1952,7 +2031,8 @@ func TestContextNegotiationFormatWithWildcardAccept(t *testing.T) {
 	assert.Equal(t, "*/*", c.NegotiateFormat("*/*"))
 	assert.Equal(t, "text/*", c.NegotiateFormat("text/*"))
 	assert.Equal(t, "application/*", c.NegotiateFormat("application/*"))
-	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON)) //nolint:testifylint
+	//nolint:testifylint // MIMEJSON is a MIME type, not a JSON payload
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON))
 	assert.Equal(t, MIMEXML, c.NegotiateFormat(MIMEXML))
 	assert.Equal(t, MIMEHTML, c.NegotiateFormat(MIMEHTML))
 
@@ -1976,9 +2056,11 @@ func TestContextNegotiationFormatCustom(t *testing.T) {
 	c.Accepted = nil
 	c.SetAccepted(MIMEJSON, MIMEXML)
 
-	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON, MIMEXML)) //nolint:testifylint
+	//nolint:testifylint // MIMEJSON is a MIME type, not a JSON payload
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON, MIMEXML))
 	assert.Equal(t, MIMEXML, c.NegotiateFormat(MIMEXML, MIMEHTML))
-	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON)) //nolint:testifylint
+	//nolint:testifylint // MIMEJSON is a MIME type, not a JSON payload
+	assert.Equal(t, MIMEJSON, c.NegotiateFormat(MIMEJSON))
 }
 
 func TestContextNegotiationFormat2(t *testing.T) {
@@ -2080,12 +2162,12 @@ func TestContextError(t *testing.T) {
 	assert.Empty(t, c.Errors)
 
 	firstErr := errors.New("first error")
-	c.Error(firstErr) //nolint: errcheck
+	c.Error(firstErr)
 	assert.Len(t, c.Errors, 1)
 	assert.Equal(t, "Error #01: first error\n", c.Errors.String())
 
 	secondErr := errors.New("second error")
-	c.Error(&Error{ //nolint: errcheck
+	c.Error(&Error{
 		Err:  secondErr,
 		Meta: "some data 2",
 		Type: ErrorTypePublic,
@@ -2107,13 +2189,13 @@ func TestContextError(t *testing.T) {
 			t.Error("didn't panic")
 		}
 	}()
-	c.Error(nil) //nolint: errcheck
+	c.Error(nil)
 }
 
 func TestContextTypedError(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
-	c.Error(errors.New("externo 0")).SetType(ErrorTypePublic)  //nolint: errcheck
-	c.Error(errors.New("interno 0")).SetType(ErrorTypePrivate) //nolint: errcheck
+	c.Error(errors.New("externo 0")).SetType(ErrorTypePublic)
+	c.Error(errors.New("interno 0")).SetType(ErrorTypePrivate)
 
 	for _, err := range c.Errors.ByType(ErrorTypePublic) {
 		assert.Equal(t, ErrorTypePublic, err.Type)
@@ -2128,7 +2210,8 @@ func TestContextAbortWithError(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.AbortWithError(http.StatusUnauthorized, errors.New("bad input")).SetMeta("some input") //nolint: errcheck
+	c.AbortWithError(http.StatusUnauthorized, errors.New("bad input")).
+		SetMeta("some input")
 
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 	assert.Equal(t, abortIndex, c.index)
@@ -2143,12 +2226,14 @@ func TestContextClientIP(t *testing.T) {
 
 	// unix address
 	addr := &net.UnixAddr{Net: "unix", Name: "@"}
-	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), http.LocalAddrContextKey, addr))
+	c.Request = c.Request.WithContext(
+		context.WithValue(c.Request.Context(), http.LocalAddrContextKey, addr),
+	)
 	c.Request.RemoteAddr = addr.String()
 	assert.Equal(t, "20.20.20.20", c.ClientIP())
 
 	// reset
-	c.Request = c.Request.WithContext(context.Background())
+	c.Request = c.Request.WithContext(t.Context())
 	resetContextForClientIPTests(c)
 
 	// Legacy tests (validating that the defaults don't break the
@@ -2311,7 +2396,11 @@ func TestContextBindRequestTooLarge(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader(`{"foo":"bar", "bar":"foo"}`))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader(`{"foo":"bar", "bar":"foo"}`),
+	)
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 10)
 
 	var obj struct {
@@ -2329,7 +2418,11 @@ func TestContextBindRequestTooLarge(t *testing.T) {
 
 func TestContextAutoBindJSON(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
-	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader(`{"foo":"bar", "bar":"foo"}`))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader(`{"foo":"bar", "bar":"foo"}`),
+	)
 	c.Request.Header.Add("Content-Type", MIMEJSON)
 
 	var obj struct {
@@ -2346,7 +2439,11 @@ func TestContextBindWithJSON(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader(`{"foo":"bar", "bar":"foo"}`))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader(`{"foo":"bar", "bar":"foo"}`),
+	)
 	c.Request.Header.Add("Content-Type", MIMEXML) // set fake content-type
 
 	var obj struct {
@@ -2363,11 +2460,15 @@ func TestContextBindWithXML(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader(`<?xml version="1.0" encoding="UTF-8"?>
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader(`<?xml version="1.0" encoding="UTF-8"?>
 		<root>
 			<foo>FOO</foo>
 		   	<bar>BAR</bar>
-		</root>`))
+		</root>`),
+	)
 	c.Request.Header.Add("Content-Type", MIMEXML) // set fake content-type
 
 	var obj struct {
@@ -2430,7 +2531,11 @@ func TestContextBindWithQuery(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "/?foo=bar&bar=foo", strings.NewReader("foo=unused"))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/?foo=bar&bar=foo",
+		strings.NewReader("foo=unused"),
+	)
 
 	var obj struct {
 		Foo string `form:"foo"`
@@ -2463,7 +2568,11 @@ func TestContextBindWithTOML(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader("foo = 'bar'\nbar = 'foo'"))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader("foo = 'bar'\nbar = 'foo'"),
+	)
 	c.Request.Header.Add("Content-Type", MIMEXML) // set fake content-type
 
 	var obj struct {
@@ -2480,7 +2589,11 @@ func TestContextBadAutoBind(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "http://example.com", strings.NewReader("\"foo\":\"bar\", \"bar\":\"foo\"}"))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"http://example.com",
+		strings.NewReader("\"foo\":\"bar\", \"bar\":\"foo\"}"),
+	)
 	c.Request.Header.Add("Content-Type", MIMEJSON)
 	var obj struct {
 		Foo string `json:"foo"`
@@ -2499,7 +2612,11 @@ func TestContextBadAutoBind(t *testing.T) {
 
 func TestContextAutoShouldBindJSON(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
-	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader(`{"foo":"bar", "bar":"foo"}`))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader(`{"foo":"bar", "bar":"foo"}`),
+	)
 	c.Request.Header.Add("Content-Type", MIMEJSON)
 
 	var obj struct {
@@ -2516,7 +2633,11 @@ func TestContextShouldBindWithJSON(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader(`{"foo":"bar", "bar":"foo"}`))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader(`{"foo":"bar", "bar":"foo"}`),
+	)
 	c.Request.Header.Add("Content-Type", MIMEXML) // set fake content-type
 
 	var obj struct {
@@ -2533,11 +2654,15 @@ func TestContextShouldBindWithXML(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader(`<?xml version="1.0" encoding="UTF-8"?>
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader(`<?xml version="1.0" encoding="UTF-8"?>
 		<root>
 			<foo>FOO</foo>
 			<bar>BAR</bar>
-		</root>`))
+		</root>`),
+	)
 	c.Request.Header.Add("Content-Type", MIMEXML) // set fake content-type
 
 	var obj struct {
@@ -2600,7 +2725,11 @@ func TestContextShouldBindWithQuery(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "/?foo=bar&bar=foo&Foo=bar1&Bar=foo1", strings.NewReader("foo=unused"))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/?foo=bar&bar=foo&Foo=bar1&Bar=foo1",
+		strings.NewReader("foo=unused"),
+	)
 
 	var obj struct {
 		Foo  string `form:"foo"`
@@ -2654,7 +2783,11 @@ func TestContextBadAutoShouldBind(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.Request, _ = http.NewRequest(http.MethodPost, "http://example.com", strings.NewReader(`"foo":"bar", "bar":"foo"}`))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"http://example.com",
+		strings.NewReader(`"foo":"bar", "bar":"foo"}`),
+	)
 	c.Request.Header.Add("Content-Type", MIMEJSON)
 	var obj struct {
 		Foo string `json:"foo"`
@@ -3091,7 +3224,11 @@ func TestContextShouldBindBodyWithPlain(t *testing.T) {
 
 func TestContextGolangContext(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
-	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader(`{"foo":"bar", "bar":"foo"}`))
+	c.Request, _ = http.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader(`{"foo":"bar", "bar":"foo"}`),
+	)
 	require.NoError(t, c.Err())
 	assert.Nil(t, c.Done())
 	ti, ok := c.Deadline()
@@ -3327,15 +3464,14 @@ func TestRaceParamsContextCopy(t *testing.T) {
 	router := Default()
 	nameGroup := router.Group("/:name")
 	var wg sync.WaitGroup
-	wg.Add(2)
 	{
 		nameGroup.GET("/api", func(c *Context) {
-			go func(c *Context, param string) {
-				defer wg.Done()
+			cp, param := c.Copy(), c.Param("name")
+			wg.Go(func() {
 				// First assert must be executed after the second request
 				time.Sleep(50 * time.Millisecond)
-				assert.Equal(t, c.Param("name"), param)
-			}(c.Copy(), c.Param("name"))
+				assert.Equal(t, cp.Param("name"), param)
+			})
 		})
 	}
 	PerformRequest(router, http.MethodGet, "/name1/api")
@@ -3373,7 +3509,7 @@ func TestHasRequestContext(t *testing.T) {
 	assert.False(t, c.hasRequestContext(), "no request, has fallback")
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
 	assert.True(t, c.hasRequestContext(), "has request, has fallback")
-	c.Request, _ = http.NewRequestWithContext(nil, "", "", nil) //nolint:staticcheck
+	c.Request, _ = http.NewRequestWithContext(nil, "", "", nil)
 	assert.False(t, c.hasRequestContext(), "has request with nil ctx, has fallback")
 	c.engine.ContextWithFallback = false
 	assert.False(t, c.hasRequestContext(), "has request, no fallback")
@@ -3399,7 +3535,7 @@ func TestContextWithFallbackDeadlineFromRequestContext(t *testing.T) {
 
 	c2.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
 	d := time.Now().Add(time.Second)
-	ctx, cancel := context.WithDeadline(context.Background(), d)
+	ctx, cancel := context.WithDeadline(t.Context(), d)
 	defer cancel()
 	c2.Request = c2.Request.WithContext(ctx)
 	deadline, ok = c2.Deadline()
@@ -3419,7 +3555,7 @@ func TestContextWithFallbackDoneFromRequestContext(t *testing.T) {
 	c2.engine.ContextWithFallback = true
 
 	c2.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	c2.Request = c2.Request.WithContext(ctx)
 	cancel()
 	assert.NotNil(t, <-c2.Done())
@@ -3437,7 +3573,7 @@ func TestContextWithFallbackErrFromRequestContext(t *testing.T) {
 	c2.engine.ContextWithFallback = true
 
 	c2.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	c2.Request = c2.Request.WithContext(ctx)
 	cancel()
 
@@ -3461,7 +3597,7 @@ func TestContextWithFallbackValueFromRequestContext(t *testing.T) {
 				// enable ContextWithFallback feature flag
 				c.engine.ContextWithFallback = true
 				c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
-				c.Request = c.Request.WithContext(context.WithValue(context.TODO(), key, "value"))
+				c.Request = c.Request.WithContext(context.WithValue(t.Context(), key, "value"))
 				return c, key
 			},
 			value: "value",
@@ -3473,7 +3609,9 @@ func TestContextWithFallbackValueFromRequestContext(t *testing.T) {
 				// enable ContextWithFallback feature flag
 				c.engine.ContextWithFallback = true
 				c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
-				c.Request = c.Request.WithContext(context.WithValue(context.TODO(), contextKey("key"), "value"))
+				c.Request = c.Request.WithContext(
+					context.WithValue(t.Context(), contextKey("key"), "value"),
+				)
 				return c, contextKey("key")
 			},
 			value: "value",
@@ -3521,14 +3659,10 @@ func TestContextCopyShouldNotCancel(t *testing.T) {
 
 	r := New()
 	r.GET("/", func(ginctx *Context) {
-		wg.Add(1)
-
 		ginctx = ginctx.Copy()
 
 		// start async goroutine for calling srv
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			<-ensureRequestIsOver // ensure request is done
 
 			req, err := http.NewRequestWithContext(ginctx, http.MethodGet, srv.URL, nil)
@@ -3539,11 +3673,12 @@ func TestContextCopyShouldNotCancel(t *testing.T) {
 				t.Error(fmt.Errorf("request error: %w", err))
 				return
 			}
+			defer res.Body.Close()
 
 			if res.StatusCode != http.StatusOK {
 				t.Error(fmt.Errorf("unexpected status code: %s", res.Status))
 			}
-		}()
+		})
 	})
 
 	l, err := net.Listen("tcp", ":0")
@@ -3562,6 +3697,7 @@ func TestContextCopyShouldNotCancel(t *testing.T) {
 		t.Error(fmt.Errorf("request error: %w", err))
 		return
 	}
+	defer res.Body.Close()
 
 	close(ensureRequestIsOver)
 
