@@ -182,6 +182,112 @@ func TestMappingFormWithEmptyToDefault(t *testing.T) {
 	assert.Equal(t, "DefVal", s.F)
 }
 
+func TestMappingEmptyValueLeavesPointerFieldsNil(t *testing.T) {
+	s := struct {
+		Age        *int     `form:"age"`
+		Count      *uint    `form:"count"`
+		Score      *float64 `form:"score"`
+		Flag       *bool    `form:"flag"`
+		Name       *string  `form:"name"`
+		Plain      int      `form:"plain"`
+		PlainFlag  bool     `form:"plain_flag"`
+		PlainScore float64  `form:"plain_score"`
+	}{
+		Plain:      42,
+		PlainFlag:  true,
+		PlainScore: 1.5,
+	}
+	err := mapForm(&s, map[string][]string{
+		"age":         {""},
+		"count":       {""},
+		"score":       {""},
+		"flag":        {""},
+		"name":        {""},
+		"plain":       {""},
+		"plain_flag":  {""},
+		"plain_score": {""},
+	})
+	require.NoError(t, err)
+	assert.Nil(t, s.Age)
+	assert.Nil(t, s.Count)
+	assert.Nil(t, s.Score)
+	assert.Nil(t, s.Flag)
+	// Strings keep their previous behavior: a present but empty value
+	// still produces a pointer to "".
+	require.NotNil(t, s.Name)
+	assert.Equal(t, "", *s.Name)
+	// Plain fields keep their previous behavior too: an empty value
+	// resets a populated field to its zero value.
+	assert.Equal(t, 0, s.Plain)
+	assert.False(t, s.PlainFlag)
+	assert.Zero(t, s.PlainScore)
+}
+
+type emptyValueInt int
+
+func (f *emptyValueInt) UnmarshalParam(param string) error {
+	if param == "" {
+		*f = -1
+		return nil
+	}
+	v, err := strconv.Atoi(param)
+	if err != nil {
+		return err
+	}
+	*f = emptyValueInt(v)
+	return nil
+}
+
+type emptyValueTextInt int
+
+func (f *emptyValueTextInt) UnmarshalText(text []byte) error {
+	if len(text) == 0 {
+		*f = -1
+		return nil
+	}
+	v, err := strconv.Atoi(string(text))
+	if err != nil {
+		return err
+	}
+	*f = emptyValueTextInt(v)
+	return nil
+}
+
+func TestMappingEmptyValueReachesCustomParsers(t *testing.T) {
+	var s struct {
+		Custom *emptyValueInt     `form:"custom"`
+		Text   *emptyValueTextInt `form:"text,parser=encoding.TextUnmarshaler"`
+	}
+	err := mapForm(&s, map[string][]string{
+		"custom": {""},
+		"text":   {""},
+	})
+	require.NoError(t, err)
+	// Both parsers saw the empty value and set their sentinel, so the
+	// pointers are set rather than left nil.
+	require.NotNil(t, s.Custom)
+	assert.EqualValues(t, -1, *s.Custom)
+	require.NotNil(t, s.Text)
+	assert.EqualValues(t, -1, *s.Text)
+}
+
+func TestMappingPointerFieldZeroValueStaysSet(t *testing.T) {
+	var s struct {
+		Age *int `form:"age"`
+	}
+	err := mapForm(&s, map[string][]string{"age": {"0"}})
+	require.NoError(t, err)
+	require.NotNil(t, s.Age)
+	assert.Equal(t, 0, *s.Age)
+
+	var missing struct {
+		Age *int `form:"age"`
+	}
+	err = mapForm(&missing, map[string][]string{})
+	require.NoError(t, err)
+	assert.Nil(t, missing.Age)
+}
+
 func TestMapFormWithTag(t *testing.T) {
 	var s struct {
 		F int `externalTag:"field"`

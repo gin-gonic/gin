@@ -254,6 +254,22 @@ func trySetUsingParser(val string, value reflect.Value, parser string) (isSet bo
 	return true, v.UnmarshalText([]byte(val))
 }
 
+// hasCustomParser reports whether trySetUsingParser or trySetCustom would
+// handle this value, so callers can leave explicitly present values, empty
+// ones included, to the custom parser instead of the built-in handling.
+func hasCustomParser(value reflect.Value, opt setOptions) bool {
+	if !value.CanAddr() {
+		return false
+	}
+	if opt.parser == "encoding.TextUnmarshaler" {
+		if _, ok := reflect.TypeAssert[encoding.TextUnmarshaler](value.Addr()); ok {
+			return true
+		}
+	}
+	_, ok := reflect.TypeAssert[BindUnmarshaler](value.Addr())
+	return ok
+}
+
 func trySplit(vs []string, field reflect.StructField) (newVs []string, err error) {
 	cfTag := field.Tag.Get("collection_format")
 	if cfTag == "" || cfTag == "multi" {
@@ -359,6 +375,26 @@ func setByForm(
 	default:
 		var val string
 		if !ok || len(vs) == 0 || (len(vs) > 0 && vs[0] == "") {
+			// An empty value with no default is the same as no value for
+			// a pointer to a numeric or boolean field. Reporting it as
+			// unset keeps the pointer nil instead of pointing at a zero
+			// value, so callers can tell "age=" apart from "age=0".
+			// mapping has already dereferenced the pointer by the time
+			// we get here, so check the field type to tell pointer
+			// fields apart from plain ones: a plain field keeps its
+			// old behavior and is reset to the zero value. Fields with
+			// a custom parser also keep their old behavior and still
+			// receive the empty value, as does time.Duration.
+			if !opt.isDefaultExists && field.Type != nil &&
+				field.Type.Kind() == reflect.Ptr && !isDuration(value) &&
+				!hasCustomParser(value, opt) {
+				switch value.Kind() {
+				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+					reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+					reflect.Float32, reflect.Float64, reflect.Bool:
+					return false, nil
+				}
+			}
 			val = opt.defaultValue
 		} else if len(vs) > 0 {
 			val = vs[0]
@@ -562,6 +598,10 @@ func setSlice(vals []string, value reflect.Value, field reflect.StructField, opt
 	}
 	value.Set(slice)
 	return nil
+}
+
+func isDuration(value reflect.Value) bool {
+	return value.Type() == reflect.TypeOf(time.Duration(0))
 }
 
 func setTimeDuration(val string, value reflect.Value) error {
