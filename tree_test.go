@@ -1467,3 +1467,49 @@ func TestTreeFindCaseInsensitivePathWildcardParamAndStaticChild(t *testing.T) {
 		t.Errorf("Wrong result for '/prefix/something': %s", string(out))
 	}
 }
+
+func TestTreeFindCaseInsensitivePathMultiByteParamWithStaticChild(t *testing.T) {
+	tree := &node{}
+
+	// The static child makes the lookup buffer the first rune of the
+	// param value before it falls back to the param child.
+	routes := [...]string{
+		"/users/me",
+		"/users/:name/profile",
+		"/users/:name/settings",
+	}
+
+	for _, route := range routes {
+		recv := catchPanic(func() {
+			tree.addRoute(route, fakeHandler(route))
+		})
+		if recv != nil {
+			t.Fatalf("panic inserting route '%s': %v", route, recv)
+		}
+	}
+
+	tests := []struct {
+		in  string
+		out string
+	}{
+		{"/users/Émile/PROFILE", "/users/Émile/profile"},
+		{"/users/émile/profile", "/users/émile/profile"},
+		{"/users/日本/SETTINGS", "/users/日本/settings"},
+		{"/users/emile/PROFILE", "/users/emile/profile"},
+		{"/USERS/ME", "/users/me"},
+	}
+
+	for _, test := range tests {
+		out, found := tree.findCaseInsensitivePath(test.in, true)
+		if !found {
+			t.Errorf("Route '%s' not found", test.in)
+		} else if string(out) != test.out {
+			t.Errorf(
+				"Wrong result for '%s': expected '%s', got: %s",
+				test.in,
+				test.out,
+				string(out),
+			)
+		}
+	}
+}
