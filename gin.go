@@ -512,7 +512,8 @@ func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
 
 			switch len(ip) {
 			case net.IPv4len:
-				trustedProxy += "/32"
+				// use ip.String() so that "::ffff:a.b.c.d" does not become an IPv6 /32
+				trustedProxy = ip.String() + "/32"
 			case net.IPv6len:
 				trustedProxy += "/128"
 			}
