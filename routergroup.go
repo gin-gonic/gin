@@ -244,7 +244,7 @@ func (group *RouterGroup) StaticFS(relativePath string, fs http.FileSystem) IRou
 	if strings.Contains(relativePath, ":") || strings.Contains(relativePath, "*") {
 		panic("URL parameters can not be used when serving a static folder")
 	}
-	handler := group.createStaticHandler(relativePath, fs)
+	handler := group.createStaticHandler(fs)
 	urlPattern := path.Join(relativePath, "/*filepath")
 
 	// Register GET and HEAD handlers
@@ -253,16 +253,18 @@ func (group *RouterGroup) StaticFS(relativePath string, fs http.FileSystem) IRou
 	return group.returnObj()
 }
 
-func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileSystem) HandlerFunc {
-	absolutePath := group.calculateAbsolutePath(relativePath)
-	fileServer := http.StripPrefix(absolutePath, http.FileServer(fs))
+func (group *RouterGroup) createStaticHandler(fs http.FileSystem) HandlerFunc {
+	fileServer := http.FileServer(fs)
 
 	return func(c *Context) {
 		if _, noListing := fs.(*OnlyFilesFS); noListing {
 			c.Writer.WriteHeader(http.StatusNotFound)
 		}
 
-		file := c.Param("filepath")
+		// The final route parameter is *filepath, even if the group also defines :filepath.
+		params := *c.params
+		file := params[len(params)-1].Value
+
 		// Check if file exists and/or if we have permission to access it
 		f, err := fs.Open(file)
 		if err != nil {
@@ -274,7 +276,13 @@ func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileS
 		}
 		f.Close()
 
-		fileServer.ServeHTTP(c.Writer, c.Request)
+		// Serve the matched path without changing the request seen by middleware.
+		req := *c.Request
+		u := *req.URL
+		u.Path = file
+		u.RawPath = ""
+		req.URL = &u
+		fileServer.ServeHTTP(c.Writer, &req)
 	}
 }
 
