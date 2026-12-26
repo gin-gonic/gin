@@ -3929,6 +3929,21 @@ func TestCreateTestContextWithRouteParams(t *testing.T) {
 	assert.Equal(t, "hello gin", w.Body.String())
 }
 
+func TestCreateTestContextStatusRequiresFlush(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+
+	// Status() buffers the code but does not flush to the ResponseWriter
+	c.Status(http.StatusCreated)
+	assert.Equal(t, http.StatusCreated, c.Writer.Status())
+	assert.Equal(t, http.StatusOK, w.Code, "status not yet flushed to recorder")
+
+	// After WriteHeaderNow, the recorder observes the status code
+	c.Writer.WriteHeaderNow()
+	assert.Equal(t, http.StatusCreated, w.Code)
+}
+
 type interceptedWriter struct {
 	ResponseWriter
 	b *bytes.Buffer
@@ -4385,4 +4400,61 @@ func BenchmarkGetMapFromFormData(b *testing.B) {
 			}
 		})
 	}
+}
+
+func TestWildcardParamUnicodeConcurrency(t *testing.T) {
+	router := New()
+
+	var mu sync.Mutex
+	var errs []string
+
+	router.GET("/user/:name", func(c *Context) {
+		name := c.Param("name")
+		if name == "" {
+			mu.Lock()
+			errs = append(errs, "name param is empty")
+			mu.Unlock()
+		}
+	})
+
+	router.GET("/files/*filepath", func(c *Context) {
+		filepath := c.Param("filepath")
+		if filepath == "" {
+			mu.Lock()
+			errs = append(errs, "filepath param is empty")
+			mu.Unlock()
+		}
+	})
+
+	var wg sync.WaitGroup
+	paths := []string{
+		"/user/जयेश",
+		"/files/🎉/photo.png",
+		"/user/こんにちは",
+	}
+
+	for range 20 {
+		wg.Go(func() {
+			for _, p := range paths {
+				req, err := http.NewRequest(http.MethodGet, p, nil)
+				if err != nil {
+					mu.Lock()
+					errs = append(errs, "failed to create request: "+err.Error())
+					mu.Unlock()
+					continue
+				}
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
+
+				if w.Code != http.StatusOK {
+					mu.Lock()
+					errs = append(errs, "status code is not 200")
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	wg.Wait()
+
+	assert.Empty(t, errs)
 }
