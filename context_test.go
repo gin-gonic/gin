@@ -2349,6 +2349,12 @@ func TestContextClientIP(t *testing.T) {
 	c.Request.Header.Del("X-Real-IP")
 	assert.Empty(t, c.ClientIP())
 
+	// unix address with ForwardedByClientIP disabled
+	c.Request.Header.Set("X-Forwarded-For", "20.20.20.20")
+	c.engine.ForwardedByClientIP = false
+	assert.Empty(t, c.ClientIP())
+	c.engine.ForwardedByClientIP = true
+
 	// reset
 	c.Request = c.Request.WithContext(t.Context())
 	resetContextForClientIPTests(c)
