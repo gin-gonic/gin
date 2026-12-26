@@ -1074,6 +1074,29 @@ func TestContextQueryAndPostForm(t *testing.T) {
 	assert.Empty(t, dicts)
 }
 
+func TestContextMapKeyCollisions(t *testing.T) {
+	const data = "filter[price][min]=10&filter[price][max]=50&" +
+		"filter[sort]=name&filter[sort]=date&filter[sort][dir]=desc"
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/?"+data, strings.NewReader(data))
+	c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+
+	// Prefer the exact key, otherwise use the lexicographically first full key.
+	want := map[string]string{"price": "50", "sort": "name"}
+	for range 10 {
+		require.Equal(t, want, c.QueryMap("filter"))
+		require.Equal(t, want, c.PostFormMap("filter"))
+	}
+
+	// Keys that only look like bracket notation are ignored.
+	got, ok := getMapFromFormData(map[string][]string{
+		"filter[abc": {"value"},
+		"filter[]x":  {"value"},
+	}, "filter")
+	require.False(t, ok)
+	require.Empty(t, got)
+}
+
 func TestContextPostFormQueryMethod(t *testing.T) {
 	newContext := func() *Context {
 		c, _ := CreateTestContext(httptest.NewRecorder())
