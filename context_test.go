@@ -4458,3 +4458,28 @@ func TestWildcardParamUnicodeConcurrency(t *testing.T) {
 
 	assert.Empty(t, errs)
 }
+
+func TestContextResetReusesKeysMap(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Set("foo", "bar")
+	c.reset()
+	require.NotNil(t, c.keysCache)
+	assert.Empty(t, c.keysCache)
+
+	c.Set("baz", "qux")
+
+	assert.Nil(t, c.keysCache)
+	assert.Equal(t, map[any]any{"baz": "qux"}, c.Keys)
+}
+
+func TestContextResetDropsLargeKeysMap(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	for i := range 65 {
+		c.Set(i, i)
+	}
+
+	c.reset()
+
+	assert.Nil(t, c.Keys)
+	assert.Nil(t, c.keysCache)
+}
