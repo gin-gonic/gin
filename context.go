@@ -82,6 +82,9 @@ type Context struct {
 	// Keys is a key/value pair exclusively for the context of each request.
 	Keys map[any]any
 
+	// keysCache holds a cleared map recycled across pooled Context uses.
+	keysCache map[any]any
+
 	// Errors is a list of errors attached to all the handlers/middlewares who used this context.
 	Errors errorMsgs
 
@@ -111,7 +114,13 @@ func (c *Context) reset() {
 	c.index = -1
 
 	c.fullPath = ""
-	c.Keys = nil
+	if c.Keys != nil {
+		if len(c.Keys) <= 64 {
+			clear(c.Keys)
+			c.keysCache = c.Keys
+		}
+		c.Keys = nil
+	}
 	c.Errors = c.Errors[:0]
 	c.Accepted = nil
 	c.queryCache = nil
@@ -284,20 +293,25 @@ func (c *Context) Error(err error) *Error {
 // It also lazy initializes c.Keys if it was not used previously.
 func (c *Context) Set(key, value any) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.Keys == nil {
-		c.Keys = make(map[any]any)
+		if c.keysCache != nil {
+			c.Keys = c.keysCache
+			c.keysCache = nil
+		} else {
+			c.Keys = make(map[any]any)
+		}
 	}
 
 	c.Keys[key] = value
+	c.mu.Unlock()
 }
 
 // Get returns the value for the given key, ie: (value, true).
 // If the value does not exist it returns (nil, false)
 func (c *Context) Get(key any) (value any, exists bool) {
 	c.mu.RLock()
-	defer c.mu.RUnlock()
 	value, exists = c.Keys[key]
+	c.mu.RUnlock()
 	return value, exists
 }
 
