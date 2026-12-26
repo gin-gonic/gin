@@ -5,6 +5,7 @@
 - [Build Tags](#build-tags)
   - [Build with json replacement](#build-with-json-replacement)
   - [Build without MsgPack rendering feature](#build-without-msgpack-rendering-feature)
+  - [Build without the validateFn rule](#build-without-the-validatefn-rule)
 - [Routing](#routing)
   - [Using GET, POST, PUT, PATCH, DELETE and OPTIONS](#using-get-post-put-patch-delete-and-options)
   - [Using the QUERY method](#using-the-query-method)
@@ -109,7 +110,23 @@ Gin enables `MsgPack` rendering feature by default. But you can disable this fea
 go build -tags=nomsgpack .
 ```
 
-This is useful to reduce the binary size of executable files. See the [detail information](https://github.com/gin-gonic/gin/pull/1852).
+This is useful to reduce the binary size of executable files. See the [detailed information](https://github.com/gin-gonic/gin/pull/1852).
+
+### Build without the `validateFn` rule
+
+Gin validates requests with [validator](https://github.com/go-playground/validator). Its `validateFn` rule calls a method by a name that is only known at run time, so Go keeps every exported method in your binary, even the ones nothing uses. If you don't use this rule, you can leave it out with the `validator_novalidatefn` build tag.
+
+```sh
+go build -tags=validator_novalidatefn .
+```
+
+This makes a small app that calls `ShouldBindJSON` more than a quarter smaller. Together with `nomsgpack` it is less than half the size:
+
+```sh
+go build -tags=validator_novalidatefn,nomsgpack .
+```
+
+With this tag, a `binding:"validateFn"` rule panics when it runs. All the other rules work as before. See the [detail information](https://github.com/go-playground/validator/pull/1542).
 
 ## Routing
 
@@ -316,7 +333,7 @@ ids: map[b:hello a:1234]; names: map[second:tianou first:thinkerou]
 
 #### Single file
 
-References issue [#774](https://github.com/gin-gonic/gin/issues/774) and detail [example code](https://github.com/gin-gonic/examples/tree/master/upload-file/single).
+References issue [#774](https://github.com/gin-gonic/gin/issues/774) and the [example code](https://github.com/gin-gonic/examples/tree/master/upload-file/single).
 
 `file.Filename` **SHOULD NOT** be trusted. See [`Content-Disposition` on MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Disposition#Directives) and [#1693](https://github.com/gin-gonic/gin/issues/1693)
 
@@ -1039,7 +1056,7 @@ See the [struct-lvl-validation example](https://github.com/gin-gonic/examples/tr
 
 ### Only Bind Query String
 
-`ShouldBindQuery` function only binds the query params and not the post data. See the [detail information](https://github.com/gin-gonic/gin/issues/742#issuecomment-315953017).
+`ShouldBindQuery` function only binds the query params and not the post data. See the [detailed information](https://github.com/gin-gonic/gin/issues/742#issuecomment-315953017).
 
 ```go
 package main
@@ -1076,7 +1093,7 @@ func startPage(c *gin.Context) {
 
 ### Bind Query String or Post Data
 
-See the [detail information](https://github.com/gin-gonic/gin/issues/742#issuecomment-264681292).
+See the [detailed information](https://github.com/gin-gonic/gin/issues/742#issuecomment-264681292).
 
 ```go
 package main
@@ -1232,7 +1249,7 @@ curl -X GET "localhost:8085/testing?name=appleboy&addresses=foo,bar&birthday=199
 
 ### Bind Uri
 
-See the [detail information](https://github.com/gin-gonic/gin/issues/846).
+See the [detailed information](https://github.com/gin-gonic/gin/issues/846).
 
 ```go
 package main
@@ -1420,7 +1437,7 @@ func main() {
 
 ### Bind HTML checkboxes
 
-See the [detail information](https://github.com/gin-gonic/gin/issues/129#issuecomment-124260092)
+See the [detailed information](https://github.com/gin-gonic/gin/issues/129#issuecomment-124260092)
 
 main.go
 
@@ -1623,7 +1640,7 @@ func SomeHandler(c *gin.Context) {
   objA := formA{}
   objB := formB{}
   // This reads c.Request.Body and stores the result into the context.
-  if errA := c.ShouldBindBodyWith(&objA, binding.Form); errA == nil {
+  if errA := c.ShouldBindBodyWith(&objA, binding.JSON); errA == nil {
     c.String(http.StatusOK, `the body should be formA`)
   // At this time, it reuses body stored in the context.
   } else if errB := c.ShouldBindBodyWith(&objB, binding.JSON); errB == nil {
@@ -1797,7 +1814,7 @@ func main() {
     }
 
     //callback is x
-    // Will output  :   x({\"foo\":\"bar\"})
+    // Will output  :   x({"foo":"bar"});
     c.JSONP(http.StatusOK, data)
   })
 
@@ -2126,7 +2143,7 @@ func main() {
 }
 ```
 
-See a complete example in the `https://github.com/gin-gonic/examples/tree/master/assets-in-binary/example02` directory.
+See a complete example in the [`assets-in-binary`](https://github.com/gin-gonic/examples/tree/master/assets-in-binary) directory.
 
 ## Server Configuration
 
@@ -2455,7 +2472,7 @@ func main() {
 
 ### http2 server push
 
-http.Pusher is supported only **go1.8+**. See the [golang blog](https://go.dev/blog/h2push) for detail information.
+http.Pusher is supported only **go1.8+**. See the [golang blog](https://go.dev/blog/h2push) for detailed information.
 
 ```go
 package main

@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,8 +50,10 @@ const BodyBytesKey = "_gin-gonic/gin/bodybyteskey"
 // ContextKey is the key that a Context returns itself for.
 const ContextKey = "_gin-gonic/gin/contextkey"
 
+// ContextKeyType is the type of ContextRequestKey.
 type ContextKeyType int
 
+// ContextRequestKey is the key that a Context returns its *http.Request for.
 const ContextRequestKey ContextKeyType = 0
 
 // abortIndex represents a typical value used in abort functions.
@@ -140,15 +143,8 @@ func (c *Context) Copy() *Context {
 	cp.Params = make([]Param, len(cParams))
 	copy(cp.Params, cParams)
 
-	if c.Errors != nil {
-		cp.Errors = make(errorMsgs, len(c.Errors))
-		copy(cp.Errors, c.Errors)
-	}
-
-	if c.Accepted != nil {
-		cp.Accepted = make([]string, len(c.Accepted))
-		copy(cp.Accepted, c.Accepted)
-	}
+	cp.Errors = slices.Clone(c.Errors)
+	cp.Accepted = slices.Clone(c.Accepted)
 
 	return &cp
 }
@@ -191,9 +187,12 @@ func (c *Context) FullPath() string {
 /*********** FLOW CONTROL ***********/
 /************************************/
 
-// Next should be used only inside middleware.
-// It executes the pending handlers in the chain inside the calling handler.
-// See example in GitHub.
+// Next runs the remaining handlers in the chain before returning to the
+// calling middleware. Call it when the middleware needs to do work after
+// the remaining handlers have run.
+//
+// Returning from middleware without calling Next lets the chain continue.
+// To prevent the remaining handlers from running, call [Context.Abort].
 func (c *Context) Next() {
 	c.index++
 	for c.index < safeInt8(len(c.handlers)) {
@@ -263,8 +262,7 @@ func (c *Context) Error(err error) *Error {
 		panic("err is nil")
 	}
 
-	var parsedError *Error
-	ok := errors.As(err, &parsedError)
+	parsedError, ok := errors.AsType[*Error](err)
 	if !ok {
 		parsedError = &Error{
 			Err:  err,
@@ -500,24 +498,20 @@ func (c *Context) Delete(key any) {
 /************ INPUT DATA ************/
 /************************************/
 
-// Param returns the value of the URL param.
-// It is a shortcut for c.Params.ByName(key)
+// Param returns the value of the first path parameter with the given name,
+// or an empty string if no parameter matches. It is a shortcut for c.Params.ByName(key).
 //
-//	router.GET("/user/:id", func(c *gin.Context) {
-//	    // a GET request to /user/john
-//	    id := c.Param("id") // id == "john"
-//	    // a GET request to /user/john/
-//	    id := c.Param("id") // id == "/john/"
-//	})
+// For the route "/user/:id", a request to "/user/john" yields "john" for c.Param("id").
+// For the route "/files/*path", a request to "/files/docs/readme/" yields
+// "/docs/readme/" for c.Param("path").
 func (c *Context) Param(key string) string {
 	return c.Params.ByName(key)
 }
 
-// AddParam adds param to context and
-// replaces path param key with given value for e2e testing purposes
-// Example Route: "/user/:id"
-// AddParam("id", 1)
-// Result: "/user/1"
+// AddParam appends a path parameter to the context for use in tests.
+//
+//	c.AddParam("id", "1")
+//	id := c.Param("id") // id == "1"
 func (c *Context) AddParam(key, value string) {
 	c.Params = append(c.Params, Param{Key: key, Value: value})
 }
@@ -694,9 +688,9 @@ func getMapFromFormData(m map[string][]string, key string) (map[string]string, b
 			continue
 		}
 
-		if j := strings.IndexByte(k[keyLen+1:], ']'); j > 0 {
+		if subKey, _, ok := strings.Cut(k[keyLen+1:], "]"); ok && subKey != "" {
 			found = true
-			d[k[keyLen+1:keyLen+1+j]] = v[0]
+			d[subKey] = v[0]
 		}
 	}
 
@@ -836,17 +830,13 @@ func (c *Context) BindUri(obj any) error {
 func (c *Context) MustBindWith(obj any, b binding.Binding) error {
 	err := c.ShouldBindWith(obj, b)
 	if err != nil {
-		var maxBytesErr *http.MaxBytesError
-
-		// Note: When using sonic or go-json as JSON encoder, they do not propagate the http.MaxBytesError error
+		// Note: When using sonic, go-json or jsoniter as JSON encoder, they do not propagate the http.MaxBytesError error
 		// https://github.com/goccy/go-json/issues/485
 		// https://github.com/bytedance/sonic/issues/800
-		switch {
-		case errors.As(err, &maxBytesErr):
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			_ = c.AbortWithError(http.StatusRequestEntityTooLarge, err).
 				SetType(ErrorTypeBind)
-
-		default:
+		} else {
 			_ = c.AbortWithError(http.StatusBadRequest, err).SetType(ErrorTypeBind)
 		}
 		return err
