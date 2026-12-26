@@ -1036,7 +1036,8 @@ func (c *Context) trustedProxy() (trusted bool, remoteIP net.IP) {
 	if remoteIP == nil {
 		return false, nil
 	}
-	return c.engine.isTrustedProxy(remoteIP), remoteIP
+	// A Context built without an engine has no trusted proxies.
+	return c.engine != nil && c.engine.isTrustedProxy(remoteIP), remoteIP
 }
 
 // RemoteIP parses the IP from Request.RemoteAddr, normalizes and returns the IP (without the port).
@@ -1086,7 +1087,7 @@ func (c *Context) Scheme() string {
 	if scheme := lastScheme(c.Request.Header.Values("X-Forwarded-Protocol")); scheme != "" {
 		return scheme
 	}
-	if strings.EqualFold(strings.TrimSpace(c.requestHeader("X-Forwarded-Ssl")), "on") {
+	if strings.EqualFold(lastHeaderValue(c.Request.Header.Values("X-Forwarded-Ssl")), "on") {
 		return "https"
 	}
 	if scheme := lastScheme(c.Request.Header.Values("X-Url-Scheme")); scheme != "" {
@@ -1099,6 +1100,12 @@ func (c *Context) Scheme() string {
 }
 
 func lastScheme(values []string) string {
+	return normalizeScheme(lastHeaderValue(values))
+}
+
+// lastHeaderValue returns the last element of a comma-separated header that
+// may span several lines, which is the one added by the nearest proxy.
+func lastHeaderValue(values []string) string {
 	if len(values) == 0 {
 		return ""
 	}
@@ -1106,15 +1113,20 @@ func lastScheme(values []string) string {
 	if i := strings.LastIndexByte(value, ','); i >= 0 {
 		value = value[i+1:]
 	}
-	return normalizeScheme(value)
+	return strings.TrimSpace(value)
 }
 
+// normalizeScheme returns "http" or "https", or an empty string for an unknown
+// scheme. Some proxies forward WebSocket handshakes as "ws" or "wss".
 func normalizeScheme(scheme string) string {
-	scheme = strings.ToLower(strings.TrimSpace(scheme))
-	if scheme == "http" || scheme == "https" {
-		return scheme
+	switch strings.ToLower(scheme) {
+	case "http", "ws":
+		return "http"
+	case "https", "wss":
+		return "https"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func (c *Context) requestHeader(key string) string {

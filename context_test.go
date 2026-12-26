@@ -3364,6 +3364,40 @@ func TestContextScheme(t *testing.T) {
 	assert.Equal(t, "http", c.Scheme())
 }
 
+func TestContextSchemeWebSocket(t *testing.T) {
+	for value, want := range map[string]string{"wss": "https", "WSS": "https", "ws": "http"} {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Request.Header.Set("X-Forwarded-Proto", value)
+		assert.Equal(t, want, c.Scheme(), value)
+	}
+}
+
+func TestContextSchemeForwardedSslUsesLastValue(t *testing.T) {
+	for _, tt := range []struct {
+		values []string
+		want   string
+	}{
+		{[]string{"on", "off"}, "http"},
+		{[]string{"off", "on"}, "https"},
+		{[]string{"on, off"}, "http"},
+		{[]string{"off, On"}, "https"},
+	} {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		c.Request.Header["X-Forwarded-Ssl"] = tt.values
+		assert.Equal(t, tt.want, c.Scheme(), tt.values)
+	}
+}
+
+func TestContextSchemeWithoutEngine(t *testing.T) {
+	c := &Context{Request: httptest.NewRequest(http.MethodGet, "/", nil)}
+	c.Request.Header.Set("X-Forwarded-Proto", "https")
+	assert.NotPanics(t, func() {
+		assert.Equal(t, "http", c.Scheme())
+	})
+}
+
 func TestGetRequestHeaderValue(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/chat", nil)
