@@ -13,6 +13,7 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"math"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -1291,6 +1292,85 @@ func TestContextRenderIfErr(t *testing.T) {
 	assert.Equal(t, errorMsgs{&Error{Err: errTestRender, Type: 1}}, c.Errors)
 }
 
+func TestContextRenderErrorStatus(t *testing.T) {
+	templ := template.Must(template.New("partial").Parse(`Hello {{.Name.Missing}}`))
+
+	tests := []struct {
+		name       string
+		handler    HandlerFunc
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "JSON",
+			handler:    func(c *Context) { c.JSON(http.StatusOK, H{"value": math.NaN()}) },
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "PureJSON",
+			handler:    func(c *Context) { c.PureJSON(http.StatusOK, H{"value": math.Inf(1)}) },
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "XML",
+			handler:    func(c *Context) { c.XML(http.StatusOK, map[string]int{"value": 1}) },
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "unknown HTML template",
+			handler:    func(c *Context) { c.HTML(http.StatusOK, "unknown", nil) },
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "body already started",
+			handler:    func(c *Context) { c.HTML(http.StatusAccepted, "partial", struct{ Name string }{"gin"}) },
+			wantStatus: http.StatusAccepted,
+			wantBody:   "Hello ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var contextErrors errorMsgs
+			var contextAborted bool
+			router := New()
+			router.SetHTMLTemplate(templ)
+			router.GET("/", func(c *Context) {
+				tt.handler(c)
+				contextErrors = c.Errors
+				contextAborted = c.IsAborted()
+			})
+
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+
+			assert.Equal(t, tt.wantStatus, w.Code)
+			assert.Equal(t, tt.wantBody, w.Body.String())
+			assert.Len(t, contextErrors, 1)
+			assert.True(t, contextAborted)
+		})
+	}
+}
+
+func TestContextRenderErrorHandledByMiddleware(t *testing.T) {
+	router := New()
+	router.Use(func(c *Context) {
+		c.Next()
+		if len(c.Errors) > 0 && !c.Writer.Written() {
+			c.JSON(http.StatusBadGateway, H{"error": "render failed"})
+		}
+	})
+	router.GET("/", func(c *Context) {
+		c.JSON(http.StatusOK, H{"value": math.NaN()})
+	})
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	assert.Equal(t, http.StatusBadGateway, w.Code)
+	assert.JSONEq(t, `{"error":"render failed"}`, w.Body.String())
+}
+
 // Tests that the response is serialized as JSON
 // and Content-Type is set to application/json
 // and special HTML characters are escaped
@@ -1502,6 +1582,7 @@ func TestContextRenderHTMLWithoutRenderer(t *testing.T) {
 		name           string
 		method         string
 		status         int
+		wantStatus     int
 		wantErrors     []string
 		wantAborted    bool
 		wantNextCalled bool
@@ -1510,6 +1591,7 @@ func TestContextRenderHTMLWithoutRenderer(t *testing.T) {
 			name:        "body allowed",
 			method:      http.MethodGet,
 			status:      http.StatusAccepted,
+			wantStatus:  http.StatusInternalServerError,
 			wantErrors:  []string{"html renderer is not configured"},
 			wantAborted: true,
 		},
@@ -1517,18 +1599,21 @@ func TestContextRenderHTMLWithoutRenderer(t *testing.T) {
 			name:           "no content",
 			method:         http.MethodGet,
 			status:         http.StatusNoContent,
+			wantStatus:     http.StatusNoContent,
 			wantNextCalled: true,
 		},
 		{
 			name:           "not modified",
 			method:         http.MethodGet,
 			status:         http.StatusNotModified,
+			wantStatus:     http.StatusNotModified,
 			wantNextCalled: true,
 		},
 		{
 			name:        "head",
 			method:      http.MethodHead,
 			status:      http.StatusOK,
+			wantStatus:  http.StatusInternalServerError,
 			wantErrors:  []string{"html renderer is not configured"},
 			wantAborted: true,
 		},
@@ -1563,7 +1648,7 @@ func TestContextRenderHTMLWithoutRenderer(t *testing.T) {
 				router.ServeHTTP(w, req)
 			})
 
-			assert.Equal(t, tt.status, w.Code)
+			assert.Equal(t, tt.wantStatus, w.Code)
 			assert.Equal(t, "text/html; charset=utf-8", w.Header().Get("Content-Type"))
 			assert.Equal(t, tt.wantErrors, contextErrors)
 			assert.Equal(t, tt.wantAborted, contextAborted)
