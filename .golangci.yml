@@ -1,33 +1,92 @@
 version: "2"
+output:
+  sort-order:
+    - file
 linters:
+  default: none
   enable:
-    - asciicheck
-    - copyloopvar
-    - dogsled
-    - durationcheck
-    - errorlint
-    - gosec
-    - misspell
+    - bidichk
+    - bodyclose
+    - depguard
+    - errcheck
+    - forbidigo
+    - gocheckcompilerdirectives
+    - gocritic
+    - govet
+    - ineffassign
+    - mirror
+    - modernize
     - nakedret
-    - nilerr
+    - nilnil
     - nolintlint
     - perfsprint
     - revive
+    - staticcheck
     - testifylint
+    - unconvert
+    - unparam
+    - unused
     - usestdlibvars
+    - usetesting
     - wastedassign
   settings:
-    gosec:
-      excludes:
-        - G115
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: io/ioutil
+              desc: use os or io instead
+            - pkg: golang.org/x/exp
+              desc: it's experimental and unreliable
+            - pkg: github.com/pkg/errors
+              desc: use builtin errors package instead
+    nolintlint:
+      allow-unused: false
+      require-explanation: true
+      require-specific: true
+    gocritic:
+      enabled-checks:
+        - equalFold
+      disabled-checks: []
+    revive:
+      severity: error
+      rules:
+        - name: blank-imports
+        - name: constant-logical-expr
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-lines
+        - name: error-return
+        - name: error-strings
+        - name: exported
+        - name: identical-branches
+        - name: if-return
+        - name: increment-decrement
+        - name: modifies-value-receiver
+        - name: package-comments
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: var-declaration
+        - name: var-naming
+          disabled: true
+    staticcheck:
+      checks:
+        - all
+        # Exported identifiers such as BindUri, AsciiJSON and the ginS package
+        # are public API; renaming them would be a breaking change.
+        - -ST1003
+    testifylint: {}
+    usetesting:
+      os-temp-dir: true
     perfsprint:
-      int-conversion: true
-      err-error: true
-      errorf: true
-      sprintf1: true
-      strconcat: true
-    testifylint:
-      enable-all: true
+      concat-loop: false
+    govet:
+      enable:
+        - nilness
+        - unusedwrite
   exclusions:
     generated: lax
     presets:
@@ -37,39 +96,24 @@ linters:
       - std-error-handling
     rules:
       - linters:
-          - structcheck
-          - unused
-        text: '`data` is unused'
-      - linters:
+          - errcheck
           - staticcheck
-        text: 'SA1019:'
-      - linters:
-          - revive
-        text: 'var-naming:'
-      - linters:
-          - revive
-        text: 'exported:'
-      - linters:
-          - gosec
+          - unparam
         path: _test\.go
-      - linters:
-          - revive
-        path: _test\.go
-    paths:
-      - third_party$
-      - builtin$
-      - examples$
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
 formatters:
   enable:
     - gofmt
     - gofumpt
-    - goimports
+    - golines
   settings:
-    gofmt:
-      rewrite-rules:
-        - pattern: 'interface{}'
-          replacement: 'any'
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
   exclusions:
     generated: lax
-    paths:
-      - gin.go
+run:
+  timeout: 10m

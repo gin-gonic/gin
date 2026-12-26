@@ -110,7 +110,10 @@ func TestBasicAuth401(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodGet, "/login", nil)
-	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")))
+	req.Header.Set(
+		"Authorization",
+		"Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")),
+	)
 	router.ServeHTTP(w, req)
 
 	assert.False(t, called)
@@ -130,7 +133,10 @@ func TestBasicAuth401WithCustomRealm(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodGet, "/login", nil)
-	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")))
+	req.Header.Set(
+		"Authorization",
+		"Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")),
+	)
 	router.ServeHTTP(w, req)
 
 	assert.False(t, called)
@@ -167,10 +173,17 @@ func TestBasicAuthForProxy407(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")))
+	req.Header.Set(
+		"Proxy-Authorization",
+		"Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")),
+	)
 	router.ServeHTTP(w, req)
 
 	assert.False(t, called)
 	assert.Equal(t, http.StatusProxyAuthRequired, w.Code)
-	assert.Equal(t, "Basic realm=\"Proxy Authorization Required\"", w.Header().Get("Proxy-Authenticate"))
+	assert.Equal(
+		t,
+		"Basic realm=\"Proxy Authorization Required\"",
+		w.Header().Get("Proxy-Authenticate"),
+	)
 }
