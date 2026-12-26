@@ -24,7 +24,7 @@ type ResponseWriter interface {
 	http.ResponseWriter
 	http.Hijacker
 	http.Flusher
-	http.CloseNotifier
+	http.CloseNotifier //nolint:staticcheck // public API: ResponseWriter keeps CloseNotifier for compatibility
 
 	// Status returns the HTTP response status code of the current request.
 	Status() int
@@ -70,7 +70,11 @@ func (w *responseWriter) reset(writer http.ResponseWriter) {
 func (w *responseWriter) WriteHeader(code int) {
 	if code > 0 && w.status != code {
 		if w.Written() {
-			debugPrint("[WARNING] Headers were already written. Wanted to override status code %d with %d", w.status, code)
+			debugPrint(
+				"[WARNING] Headers were already written. Wanted to override status code %d with %d",
+				w.status,
+				code,
+			)
 			return
 		}
 		w.status = code
@@ -88,14 +92,14 @@ func (w *responseWriter) Write(data []byte) (n int, err error) {
 	w.WriteHeaderNow()
 	n, err = w.ResponseWriter.Write(data)
 	w.size += n
-	return
+	return n, err
 }
 
 func (w *responseWriter) WriteString(s string) (n int, err error) {
 	w.WriteHeaderNow()
 	n, err = io.WriteString(w.ResponseWriter, s)
 	w.size += n
-	return
+	return n, err
 }
 
 func (w *responseWriter) Status() int {
@@ -129,7 +133,7 @@ func (w *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 
 // CloseNotify implements the http.CloseNotifier interface.
 func (w *responseWriter) CloseNotify() <-chan bool {
-	if cn, ok := w.ResponseWriter.(http.CloseNotifier); ok {
+	if cn, ok := w.ResponseWriter.(http.CloseNotifier); ok { //nolint:staticcheck // public API: ResponseWriter keeps CloseNotifier for compatibility
 		return cn.CloseNotify()
 	}
 	return nil
