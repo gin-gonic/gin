@@ -137,3 +137,43 @@ func assertMultipartFileHeader(t *testing.T, fh *multipart.FileHeader, file test
 	err = fl.Close()
 	require.NoError(t, err)
 }
+
+func TestFormMultipartBindingEmptyFilePart(t *testing.T) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	// A browser sends an unselected file input as a part with an empty filename.
+	_, err := mw.CreateFormFile("file", "")
+	require.NoError(t, err)
+	require.NoError(t, mw.WriteField("title", "T"))
+	require.NoError(t, mw.Close())
+
+	req, err := http.NewRequest(http.MethodPost, "/", &body)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+
+	var s struct {
+		Title       string                   `form:"title"`
+		FileValue   multipart.FileHeader     `form:"file"`
+		FilePtr     *multipart.FileHeader    `form:"file"`
+		SliceValues []multipart.FileHeader   `form:"file"`
+		SlicePtrs   []*multipart.FileHeader  `form:"file"`
+		ArrayPtrs   [1]*multipart.FileHeader `form:"file"`
+	}
+	require.NoError(t, FormMultipart.Bind(req, &s))
+
+	assert.Equal(t, "T", s.Title)
+	assert.Equal(t, multipart.FileHeader{}, s.FileValue)
+	assert.Nil(t, s.FilePtr)
+	assert.Nil(t, s.SliceValues)
+	assert.Nil(t, s.SlicePtrs)
+	assert.Nil(t, s.ArrayPtrs[0])
+
+	var required struct {
+		File *multipart.FileHeader `form:"file" binding:"required"`
+	}
+	req, err = http.NewRequest(http.MethodPost, "/", bytes.NewReader(body.Bytes()))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	require.Error(t, FormMultipart.Bind(req, &required))
+	assert.Nil(t, required.File)
+}
