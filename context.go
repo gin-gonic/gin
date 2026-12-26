@@ -15,6 +15,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1025,21 +1026,21 @@ func (c *Context) ClientIP() string {
 			}
 		}
 	}
-	if remoteIP == nil {
+	if !remoteIP.IsValid() {
 		return ""
 	}
 	return remoteIP.String()
 }
 
 // trustedProxy reports whether forwarded headers may be trusted.
-func (c *Context) trustedProxy() (trusted bool, remoteIP net.IP) {
+func (c *Context) trustedProxy() (trusted bool, remoteIP netip.Addr) {
 	localAddr, ok := c.Request.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	if ok && strings.HasPrefix(localAddr.Network(), "unix") {
-		return true, nil
+		return true, netip.Addr{}
 	}
-	remoteIP = net.ParseIP(c.RemoteIP())
-	if remoteIP == nil {
-		return false, nil
+	remoteIP, err := netip.ParseAddr(c.RemoteIP())
+	if err != nil {
+		return false, netip.Addr{}
 	}
 	// A Context built without an engine has no trusted proxies.
 	return c.engine != nil && c.engine.isTrustedProxy(remoteIP), remoteIP
