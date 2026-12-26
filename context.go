@@ -1303,7 +1303,16 @@ func (c *Context) JSONP(code int, obj any) {
 // JSON serializes the given struct as JSON into the response body.
 // It also sets the Content-Type as "application/json".
 func (c *Context) JSON(code int, obj any) {
-	c.Render(code, render.JSON{Data: obj})
+	c.Status(code)
+	if !bodyAllowedForStatus(code) {
+		(render.JSON{}).WriteContentType(c.Writer)
+		c.Writer.WriteHeaderNow()
+		return
+	}
+	if err := render.WriteJSON(c.Writer, obj); err != nil {
+		_ = c.Error(err)
+		c.Abort()
+	}
 }
 
 // AsciiJSON serializes the given struct as JSON into the response body with unicode to ASCII string.
@@ -1352,7 +1361,16 @@ func (c *Context) BSON(code int, obj any) {
 
 // String writes the given string into the response body.
 func (c *Context) String(code int, format string, values ...any) {
-	c.Render(code, render.String{Format: format, Data: values})
+	c.Status(code)
+	if !bodyAllowedForStatus(code) {
+		(render.String{}).WriteContentType(c.Writer)
+		c.Writer.WriteHeaderNow()
+		return
+	}
+	if err := render.WriteString(c.Writer, format, values); err != nil {
+		_ = c.Error(err)
+		c.Abort()
+	}
 }
 
 // Redirect returns an HTTP redirect to the specific location.
