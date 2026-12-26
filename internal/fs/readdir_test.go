@@ -64,9 +64,14 @@ func TestFileSystemReadDirPartialAndModern(t *testing.T) {
 		directory := &readDirFile{infos: []fs.FileInfo{z, a}, err: sentinel}
 		var file http.File = directory
 		if modern {
-			file = &modernReadDirFile{readDirFile: *directory, entries: []fs.DirEntry{fs.FileInfoToDirEntry(z), fs.FileInfoToDirEntry(a)}}
+			file = &modernReadDirFile{
+				readDirFile: *directory,
+				entries:     []fs.DirEntry{fs.FileInfoToDirEntry(z), fs.FileInfoToDirEntry(a)},
+			}
 		}
-		filesystem := FileSystem{&mockFileSystem{open: func(string) (http.File, error) { return file, nil }}}
+		filesystem := FileSystem{
+			&mockFileSystem{open: func(string) (http.File, error) { return file, nil }},
+		}
 		entries, err := filesystem.ReadDir(".")
 		require.ErrorIs(t, err, sentinel)
 		require.Len(t, entries, 2)
@@ -83,14 +88,18 @@ func TestFileSystemReadDirPartialAndModern(t *testing.T) {
 func TestFileSystemReadDirErrors(t *testing.T) {
 	sentinel := errors.New("directory read failed")
 	t.Run("open", func(t *testing.T) {
-		filesystem := FileSystem{&mockFileSystem{open: func(string) (http.File, error) { return nil, sentinel }}}
+		filesystem := FileSystem{
+			&mockFileSystem{open: func(string) (http.File, error) { return nil, sentinel }},
+		}
 		entries, err := filesystem.ReadDir(".")
 		require.ErrorIs(t, err, sentinel)
 		assert.Nil(t, entries)
 	})
 	t.Run("read", func(t *testing.T) {
 		directory := &readDirFile{err: sentinel}
-		filesystem := FileSystem{&mockFileSystem{open: func(string) (http.File, error) { return directory, nil }}}
+		filesystem := FileSystem{
+			&mockFileSystem{open: func(string) (http.File, error) { return directory, nil }},
+		}
 		entries, err := filesystem.ReadDir(".")
 		require.ErrorIs(t, err, sentinel)
 		assert.Nil(t, entries)
@@ -98,7 +107,9 @@ func TestFileSystemReadDirErrors(t *testing.T) {
 	})
 	t.Run("empty", func(t *testing.T) {
 		directory := &readDirFile{}
-		filesystem := FileSystem{&mockFileSystem{open: func(string) (http.File, error) { return directory, nil }}}
+		filesystem := FileSystem{
+			&mockFileSystem{open: func(string) (http.File, error) { return directory, nil }},
+		}
 		entries, err := filesystem.ReadDir(".")
 		require.NoError(t, err)
 		assert.Empty(t, entries)

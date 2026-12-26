@@ -33,7 +33,9 @@ func TestLoadHTMLFSHTTPFileSystemGlob(t *testing.T) {
 				t.Run(mode+"/"+backend+"/"+pattern, func(t *testing.T) {
 					gin.SetMode(mode)
 					engine := gin.New()
-					source := fstest.MapFS{"templates/page.html": &fstest.MapFile{Data: []byte("Hello {{.name}}")}}
+					source := fstest.MapFS{
+						"templates/page.html": &fstest.MapFile{Data: []byte("Hello {{.name}}")},
+					}
 					var filesystem http.FileSystem = readdirOnlyFS{http.FS(source)}
 					switch backend {
 					case "http.FS":
@@ -41,13 +43,26 @@ func TestLoadHTMLFSHTTPFileSystemGlob(t *testing.T) {
 					case "http.Dir":
 						root := t.TempDir()
 						require.NoError(t, os.Mkdir(filepath.Join(root, "templates"), 0o700))
-						require.NoError(t, os.WriteFile(filepath.Join(root, "templates", "page.html"), source["templates/page.html"].Data, 0o600))
+						require.NoError(
+							t,
+							os.WriteFile(
+								filepath.Join(root, "templates", "page.html"),
+								source["templates/page.html"].Data,
+								0o600,
+							),
+						)
 						filesystem = http.Dir(root)
 					}
 					require.NotPanics(t, func() { engine.LoadHTMLFS(filesystem, pattern) })
-					engine.GET("/", func(c *gin.Context) { c.HTML(http.StatusOK, "page.html", gin.H{"name": "Gin"}) })
+					engine.GET(
+						"/",
+						func(c *gin.Context) { c.HTML(http.StatusOK, "page.html", gin.H{"name": "Gin"}) },
+					)
 					response := httptest.NewRecorder()
-					require.NotPanics(t, func() { engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil)) })
+					require.NotPanics(
+						t,
+						func() { engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil)) },
+					)
 					assert.Equal(t, http.StatusOK, response.Code)
 					assert.Equal(t, "Hello Gin", response.Body.String())
 				})
