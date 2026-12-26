@@ -4386,3 +4386,30 @@ func BenchmarkGetMapFromFormData(b *testing.B) {
 		})
 	}
 }
+
+type failingWriter struct {
+	*httptest.ResponseRecorder
+}
+
+func (w failingWriter) Write([]byte) (int, error) {
+	return 0, errTestRender
+}
+
+func TestContextJSONRenderError(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+
+	c.JSON(http.StatusOK, make(chan int)) // un channel n'est pas sérialisable
+
+	require.Len(t, c.Errors, 1)
+	assert.True(t, c.IsAborted())
+}
+
+func TestContextStringRenderError(t *testing.T) {
+	c, _ := CreateTestContext(failingWriter{httptest.NewRecorder()})
+
+	c.String(http.StatusOK, "hello %s", "gin")
+
+	require.Len(t, c.Errors, 1)
+	require.ErrorIs(t, c.Errors.Last().Err, errTestRender)
+	assert.True(t, c.IsAborted())
+}
