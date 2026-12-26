@@ -377,6 +377,38 @@ func TestRouteRedirectTrailingSlash(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
+func TestRouteRedirectTrailingSlashWithoutTarget(t *testing.T) {
+	router := New()
+	router.GET("/users/:id/posts", func(c *Context) {})
+	router.POST("/users/:id/posts", func(c *Context) {})
+	router.GET("/files/:name/raw", func(c *Context) {})
+	router.GET("/v1/:org/repos/:repo", func(c *Context) {})
+	router.GET("/teams/:id/:tab", func(c *Context) {})
+	router.GET("/docs/new/edit", func(c *Context) {})
+	router.GET("/docs/new-draft", func(c *Context) {})
+	router.GET("/tags/new/edit", func(c *Context) {})
+	router.GET("/tags/:id", func(c *Context) {})
+	router.NoRoute(func(c *Context) {
+		c.String(http.StatusNotFound, c.Request.URL.Path)
+	})
+
+	for _, path := range []string{"/users/5/", "/files/a/", "/v1/gin/", "/teams/5/", "/docs/new/"} {
+		w := PerformRequest(router, http.MethodGet, path)
+		assert.Equal(t, http.StatusNotFound, w.Code, path)
+		assert.Empty(t, w.Header().Get("Location"), path)
+		assert.Equal(t, path, w.Body.String())
+	}
+
+	w := PerformRequest(router, http.MethodPost, "/users/5/")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Empty(t, w.Header().Get("Location"))
+
+	// "/tags/new" is handled by "/tags/:id", so this redirect must stay.
+	w = PerformRequest(router, http.MethodGet, "/tags/new/")
+	assert.Equal(t, http.StatusMovedPermanently, w.Code)
+	assert.Equal(t, "/tags/new", w.Header().Get("Location"))
+}
+
 func TestRouteRedirectFixedPath(t *testing.T) {
 	router := New()
 	router.RedirectFixedPath = true
