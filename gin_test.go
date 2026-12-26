@@ -702,11 +702,11 @@ func TestEngineHandleContext(t *testing.T) {
 func TestEngineHandleContextManyReEntries(t *testing.T) {
 	expectValue := 10000
 
-	var handlerCounter, middlewareCounter int64
+	var handlerCounter, middlewareCounter atomic.Int64
 
 	r := New()
 	r.Use(func(c *Context) {
-		atomic.AddInt64(&middlewareCounter, 1)
+		middlewareCounter.Add(1)
 	})
 	r.GET("/:count", func(c *Context) {
 		countStr := c.Param("count")
@@ -722,7 +722,7 @@ func TestEngineHandleContextManyReEntries(t *testing.T) {
 			r.HandleContext(c)
 		}
 	}, func(c *Context) {
-		atomic.AddInt64(&handlerCounter, 1)
+		handlerCounter.Add(1)
 	})
 
 	assert.NotPanics(t, func() {
@@ -731,22 +731,22 @@ func TestEngineHandleContextManyReEntries(t *testing.T) {
 		assert.Equal(t, expectValue, w.Body.Len())
 	})
 
-	assert.Equal(t, int64(expectValue), handlerCounter)
-	assert.Equal(t, int64(expectValue), middlewareCounter)
+	assert.Equal(t, int64(expectValue), handlerCounter.Load())
+	assert.Equal(t, int64(expectValue), middlewareCounter.Load())
 }
 
 func TestEngineHandleContextPreventsMiddlewareReEntry(t *testing.T) {
 	// given
-	var handlerCounterV1, handlerCounterV2, middlewareCounterV1 int64
+	var handlerCounterV1, handlerCounterV2, middlewareCounterV1 atomic.Int64
 
 	r := New()
 	v1 := r.Group("/v1")
 	{
 		v1.Use(func(c *Context) {
-			atomic.AddInt64(&middlewareCounterV1, 1)
+			middlewareCounterV1.Add(1)
 		})
 		v1.GET("/test", func(c *Context) {
-			atomic.AddInt64(&handlerCounterV1, 1)
+			handlerCounterV1.Add(1)
 			c.Status(http.StatusOK)
 		})
 	}
@@ -757,7 +757,7 @@ func TestEngineHandleContextPreventsMiddlewareReEntry(t *testing.T) {
 			c.Request.URL.Path = "/v1/test"
 			r.HandleContext(c)
 		}, func(c *Context) {
-			atomic.AddInt64(&handlerCounterV2, 1)
+			handlerCounterV2.Add(1)
 		})
 	}
 
@@ -768,9 +768,9 @@ func TestEngineHandleContextPreventsMiddlewareReEntry(t *testing.T) {
 	// then
 	assert.Equal(t, 200, responseV1.Code)
 	assert.Equal(t, 200, responseV2.Code)
-	assert.Equal(t, int64(2), handlerCounterV1)
-	assert.Equal(t, int64(2), middlewareCounterV1)
-	assert.Equal(t, int64(1), handlerCounterV2)
+	assert.Equal(t, int64(2), handlerCounterV1.Load())
+	assert.Equal(t, int64(2), middlewareCounterV1.Load())
+	assert.Equal(t, int64(1), handlerCounterV2.Load())
 }
 
 func TestEngineHandleContextNoRouteWithGroupMiddleware(t *testing.T) {
@@ -782,15 +782,15 @@ func TestEngineHandleContextNoRouteWithGroupMiddleware(t *testing.T) {
 	// The group middleware should run exactly once per HandleContext call,
 	// not accumulate across redirects.
 
-	var middlewareCount, handlerCount int64
+	var middlewareCount, handlerCount atomic.Int64
 
 	r := New()
 	grp := r.Group("", func(c *Context) {
-		atomic.AddInt64(&middlewareCount, 1)
+		middlewareCount.Add(1)
 		c.Next()
 	})
 	grp.GET("/target", func(c *Context) {
-		atomic.AddInt64(&handlerCount, 1)
+		handlerCount.Add(1)
 		c.String(http.StatusOK, "ok")
 	})
 
@@ -804,28 +804,28 @@ func TestEngineHandleContextNoRouteWithGroupMiddleware(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "ok", w.Body.String())
 	// Middleware and handler should each run exactly once
-	assert.Equal(t, int64(1), atomic.LoadInt64(&middlewareCount))
-	assert.Equal(t, int64(1), atomic.LoadInt64(&handlerCount))
+	assert.Equal(t, int64(1), middlewareCount.Load())
+	assert.Equal(t, int64(1), handlerCount.Load())
 }
 
 func TestEngineHandleContextNoRouteWithEngineMiddleware(t *testing.T) {
 	// When engine middleware exists and NoRoute redirects via HandleContext,
 	// verify the handlers run the expected number of times.
 
-	var engineMwCount, groupMwCount, handlerCount int64
+	var engineMwCount, groupMwCount, handlerCount atomic.Int64
 
 	r := New()
 	r.Use(func(c *Context) {
-		atomic.AddInt64(&engineMwCount, 1)
+		engineMwCount.Add(1)
 		c.Next()
 	})
 
 	grp := r.Group("", func(c *Context) {
-		atomic.AddInt64(&groupMwCount, 1)
+		groupMwCount.Add(1)
 		c.Next()
 	})
 	grp.GET("/target", func(c *Context) {
-		atomic.AddInt64(&handlerCount, 1)
+		handlerCount.Add(1)
 		c.String(http.StatusOK, "ok")
 	})
 
@@ -838,11 +838,11 @@ func TestEngineHandleContextNoRouteWithEngineMiddleware(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "ok", w.Body.String())
 	// Handler and group middleware should each run once (from HandleContext)
-	assert.Equal(t, int64(1), atomic.LoadInt64(&handlerCount))
-	assert.Equal(t, int64(1), atomic.LoadInt64(&groupMwCount))
+	assert.Equal(t, int64(1), handlerCount.Load())
+	assert.Equal(t, int64(1), groupMwCount.Load())
 	// Engine middleware runs twice: once for the NoRoute chain, once for the HandleContext chain
 	// This is expected behavior since HandleContext re-enters the full handler chain
-	assert.Equal(t, int64(2), atomic.LoadInt64(&engineMwCount))
+	assert.Equal(t, int64(2), engineMwCount.Load())
 }
 
 func TestEngineHandleContextUseEscapedPathPercentEncoded(t *testing.T) {
@@ -892,6 +892,14 @@ func TestEngineHandleContextUseEscapedPathOverride(t *testing.T) {
 		w := PerformRequest(r, http.MethodGet, "/v1/foo%25bar")
 		assert.Equal(t, 200, w.Code)
 	})
+}
+
+func TestPrepareTrustedCIDRsIPv4MappedAddress(t *testing.T) {
+	r := New()
+
+	require.NoError(t, r.SetTrustedProxies([]string{"::ffff:10.0.0.1"}))
+	assert.True(t, r.isTrustedProxy(net.ParseIP("10.0.0.1")))
+	assert.False(t, r.isTrustedProxy(net.ParseIP("::1")))
 }
 
 func TestPrepareTrustedCIRDsWith(t *testing.T) {
