@@ -4371,3 +4371,19 @@ func BenchmarkGetMapFromFormData(b *testing.B) {
 		})
 	}
 }
+
+// Several keys can share one sub key. The same one must be picked on every read.
+func TestGetMapFromFormDataNestedCollision(t *testing.T) {
+	data := map[string][]string{
+		"filter[price][min]": {"10"},
+		"filter[price][max]": {"50"},
+		"filter[stock][min]": {"1"},
+		"filter[stock]":      {"5"},
+	}
+
+	for range 100 {
+		result, found := getMapFromFormData(data, "filter")
+		assert.True(t, found)
+		assert.Equal(t, map[string]string{"price": "50", "stock": "5"}, result)
+	}
+}
