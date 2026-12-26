@@ -1,5 +1,63 @@
 # Gin ChangeLog
 
+## Gin v1.13.0
+
+### Upgrade notes
+
+- Gin now requires Go 1.26 or above.
+- `Run`, `RunTLS`, `RunUnix`, `RunFd` and `RunListener` now apply a 10 second `ReadHeaderTimeout`. Change it with `Engine.ReadHeaderTimeout`; to disable it, use a custom `http.Server`.
+- `RouterGroup.Any` now also registers the HTTP `QUERY` method. Registering `QUERY` separately on the same path panics as a duplicate route.
+- The default recovery handler now adds the recovered panic to `c.Errors`, so middleware that reads `c.Errors` will see it.
+
+### Features
+
+- feat(router): add support for the HTTP QUERY method (RFC 10008) ([#4806](https://github.com/gin-gonic/gin/pull/4806), [#4830](https://github.com/gin-gonic/gin/pull/4830)), include it in `Any` ([#4878](https://github.com/gin-gonic/gin/pull/4878)), and read urlencoded bodies of QUERY requests ([#4997](https://github.com/gin-gonic/gin/pull/4997))
+- feat(context): add Scheme() with reverse proxy support ([#4655](https://github.com/gin-gonic/gin/pull/4655)), trusting forwarded headers only from trusted proxies ([#5024](https://github.com/gin-gonic/gin/pull/5024))
+- feat(render): add PDF renderer ([#4491](https://github.com/gin-gonic/gin/pull/4491))
+
+### Enhancements
+
+- perf(logger): build default log line without fmt.Sprintf ([#4925](https://github.com/gin-gonic/gin/pull/4925))
+- perf(logger): use io.WriteString for log output ([#4652](https://github.com/gin-gonic/gin/pull/4652))
+- refactor: adopt modern Go 1.26 idioms ([#5015](https://github.com/gin-gonic/gin/pull/5015))
+- refactor(binding): optimize error message concatenation in default_validator ([#4685](https://github.com/gin-gonic/gin/pull/4685))
+
+### Bug Fixes
+
+- fix(engine): add default ReadHeaderTimeout to http.Server in Run methods ([#4800](https://github.com/gin-gonic/gin/pull/4800), [#4950](https://github.com/gin-gonic/gin/pull/4950))
+- fix(gin): trust the host for IPv4-mapped trusted proxy addresses ([#5000](https://github.com/gin-gonic/gin/pull/5000))
+- fix(tree): prevent skipped-nodes slice overflow panics ([#4819](https://github.com/gin-gonic/gin/pull/4819), [#4852](https://github.com/gin-gonic/gin/pull/4852))
+- fix(binding): stop infinite recursion on self-referencing structs ([#4916](https://github.com/gin-gonic/gin/pull/4916))
+- fix(binding): skip empty value slices when binding to a string map ([#4984](https://github.com/gin-gonic/gin/pull/4984))
+- fix(binding): apply collection defaults to pointer fields ([#4837](https://github.com/gin-gonic/gin/pull/4837))
+- fix(binding): validate struct tags in BSON binding ([#4985](https://github.com/gin-gonic/gin/pull/4985))
+- fix(context): handle nil request body in ShouldBindBodyWith ([#4841](https://github.com/gin-gonic/gin/pull/4841))
+- fix(context): copy SameSite, Errors and Accepted in Copy() ([#4961](https://github.com/gin-gonic/gin/pull/4961), [#4695](https://github.com/gin-gonic/gin/pull/4695))
+- fix(context): load Keys under the mutex in Copy() ([#4854](https://github.com/gin-gonic/gin/pull/4854))
+- fix(context): return an empty ClientIP instead of `<nil>` on unix sockets ([#5024](https://github.com/gin-gonic/gin/pull/5024))
+- fix(context): encode spaces as %20 in FileAttachment filename* ([#4951](https://github.com/gin-gonic/gin/pull/4951))
+- fix(context): handle missing HTML renderer ([#4805](https://github.com/gin-gonic/gin/pull/4805))
+- fix(context): skip chmod on pre-existing directories in SaveUploadedFile ([#4702](https://github.com/gin-gonic/gin/pull/4702))
+- fix(render): correctly escape non-BMP Unicode in AsciiJSON ([#4693](https://github.com/gin-gonic/gin/pull/4693))
+- fix(recovery): record recovered panics in c.Errors ([#4698](https://github.com/gin-gonic/gin/pull/4698))
+- fix(response): avoid panic on Hijack/CloseNotify when the wrapped writer does not support them ([#4645](https://github.com/gin-gonic/gin/pull/4645))
+- fix(mode): select test mode automatically under go test ([#5033](https://github.com/gin-gonic/gin/pull/5033))
+
+### Build process updates / CI
+
+- fix(deps): patch golang.org/x/crypto vulnerabilities ([#4832](https://github.com/gin-gonic/gin/pull/4832))
+- build(deps): upgrade golang.org/x/net to v0.64.0 ([#4980](https://github.com/gin-gonic/gin/pull/4980))
+- chore(deps): bump github.com/quic-go/quic-go to v0.60.0 ([#4713](https://github.com/gin-gonic/gin/pull/4713))
+- chore(deps): update validator to v10.30.3 ([#4707](https://github.com/gin-gonic/gin/pull/4707))
+- ci(test): make race jobs run the tests ([#5022](https://github.com/gin-gonic/gin/pull/5022))
+- chore(lint): tighten golangci-lint rules and fix findings ([#4971](https://github.com/gin-gonic/gin/pull/4971))
+
+### Documentation updates
+
+- docs: reorganize doc.md table of contents into thematic groups ([#4579](https://github.com/gin-gonic/gin/pull/4579))
+- docs(benchmarks): update benchmark report ([#4581](https://github.com/gin-gonic/gin/pull/4581), [#4583](https://github.com/gin-gonic/gin/pull/4583))
+- docs: fix and expand examples for binding, path parameters, middleware order and graceful shutdown ([#4766](https://github.com/gin-gonic/gin/pull/4766), [#4809](https://github.com/gin-gonic/gin/pull/4809), [#4954](https://github.com/gin-gonic/gin/pull/4954), [#5013](https://github.com/gin-gonic/gin/pull/5013), [#5014](https://github.com/gin-gonic/gin/pull/5014))
+
 ## Gin v1.12.0
 
 ### Features

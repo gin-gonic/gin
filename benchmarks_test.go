@@ -11,44 +11,44 @@ import (
 	"testing"
 )
 
-func BenchmarkOneRoute(B *testing.B) {
+func BenchmarkOneRoute(b *testing.B) {
 	router := New()
 	router.GET("/ping", func(c *Context) {})
-	runRequest(B, router, http.MethodGet, "/ping")
+	runRequest(b, router, http.MethodGet, "/ping")
 }
 
-func BenchmarkRecoveryMiddleware(B *testing.B) {
+func BenchmarkRecoveryMiddleware(b *testing.B) {
 	router := New()
 	router.Use(Recovery())
 	router.GET("/", func(c *Context) {})
-	runRequest(B, router, http.MethodGet, "/")
+	runRequest(b, router, http.MethodGet, "/")
 }
 
-func BenchmarkLoggerMiddleware(B *testing.B) {
+func BenchmarkLoggerMiddleware(b *testing.B) {
 	router := New()
 	router.Use(LoggerWithWriter(newMockWriter()))
 	router.GET("/", func(c *Context) {})
-	runRequest(B, router, http.MethodGet, "/")
+	runRequest(b, router, http.MethodGet, "/")
 }
 
-func BenchmarkManyHandlers(B *testing.B) {
+func BenchmarkManyHandlers(b *testing.B) {
 	router := New()
 	router.Use(Recovery(), LoggerWithWriter(newMockWriter()))
 	router.Use(func(c *Context) {})
 	router.Use(func(c *Context) {})
 	router.GET("/ping", func(c *Context) {})
-	runRequest(B, router, http.MethodGet, "/ping")
+	runRequest(b, router, http.MethodGet, "/ping")
 }
 
-func Benchmark5Params(B *testing.B) {
+func Benchmark5Params(b *testing.B) {
 	DefaultWriter = os.Stdout
 	router := New()
 	router.Use(func(c *Context) {})
 	router.GET("/param/:param1/:params2/:param3/:param4/:param5", func(c *Context) {})
-	runRequest(B, router, http.MethodGet, "/param/path/to/parameter/john/12345")
+	runRequest(b, router, http.MethodGet, "/param/path/to/parameter/john/12345")
 }
 
-func BenchmarkOneRouteJSON(B *testing.B) {
+func BenchmarkOneRouteJSON(b *testing.B) {
 	router := New()
 	data := struct {
 		Status string `json:"status"`
@@ -56,10 +56,10 @@ func BenchmarkOneRouteJSON(B *testing.B) {
 	router.GET("/json", func(c *Context) {
 		c.JSON(http.StatusOK, data)
 	})
-	runRequest(B, router, http.MethodGet, "/json")
+	runRequest(b, router, http.MethodGet, "/json")
 }
 
-func BenchmarkOneRouteHTML(B *testing.B) {
+func BenchmarkOneRouteHTML(b *testing.B) {
 	router := New()
 	t := template.Must(template.New("index").Parse(`
 		<html><body><h1>{{.}}</h1></body></html>`))
@@ -68,45 +68,45 @@ func BenchmarkOneRouteHTML(B *testing.B) {
 	router.GET("/html", func(c *Context) {
 		c.HTML(http.StatusOK, "index", "hola")
 	})
-	runRequest(B, router, http.MethodGet, "/html")
+	runRequest(b, router, http.MethodGet, "/html")
 }
 
-func BenchmarkOneRouteSet(B *testing.B) {
+func BenchmarkOneRouteSet(b *testing.B) {
 	router := New()
 	router.GET("/ping", func(c *Context) {
 		c.Set("key", "value")
 	})
-	runRequest(B, router, http.MethodGet, "/ping")
+	runRequest(b, router, http.MethodGet, "/ping")
 }
 
-func BenchmarkOneRouteString(B *testing.B) {
+func BenchmarkOneRouteString(b *testing.B) {
 	router := New()
 	router.GET("/text", func(c *Context) {
 		c.String(http.StatusOK, "this is a plain text")
 	})
-	runRequest(B, router, http.MethodGet, "/text")
+	runRequest(b, router, http.MethodGet, "/text")
 }
 
-func BenchmarkManyRoutesFirst(B *testing.B) {
+func BenchmarkManyRoutesFirst(b *testing.B) {
 	router := New()
 	router.Any("/ping", func(c *Context) {})
-	runRequest(B, router, http.MethodGet, "/ping")
+	runRequest(b, router, http.MethodGet, "/ping")
 }
 
-func BenchmarkManyRoutesLast(B *testing.B) {
+func BenchmarkManyRoutesLast(b *testing.B) {
 	router := New()
 	router.Any("/ping", func(c *Context) {})
-	runRequest(B, router, "OPTIONS", "/ping")
+	runRequest(b, router, "OPTIONS", "/ping")
 }
 
-func Benchmark404(B *testing.B) {
+func Benchmark404(b *testing.B) {
 	router := New()
 	router.Any("/something", func(c *Context) {})
 	router.NoRoute(func(c *Context) {})
-	runRequest(B, router, http.MethodGet, "/ping")
+	runRequest(b, router, http.MethodGet, "/ping")
 }
 
-func Benchmark404Many(B *testing.B) {
+func Benchmark404Many(b *testing.B) {
 	router := New()
 	router.GET("/", func(c *Context) {})
 	router.GET("/path/to/something", func(c *Context) {})
@@ -118,7 +118,7 @@ func Benchmark404Many(B *testing.B) {
 	router.GET("/user/:id/:mode", func(c *Context) {})
 
 	router.NoRoute(func(c *Context) {})
-	runRequest(B, router, http.MethodGet, "/viewfake")
+	runRequest(b, router, http.MethodGet, "/viewfake")
 }
 
 type mockWriter struct {
@@ -145,16 +145,16 @@ func (m *mockWriter) WriteString(s string) (n int, err error) {
 
 func (m *mockWriter) WriteHeader(int) {}
 
-func runRequest(B *testing.B, r *Engine, method, path string) {
+func runRequest(b *testing.B, r *Engine, method, path string) {
 	// create fake request
 	req, err := http.NewRequest(method, path, nil)
 	if err != nil {
 		panic(err)
 	}
 	w := newMockWriter()
-	B.ReportAllocs()
-	B.ResetTimer()
-	for B.Loop() {
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
 		r.ServeHTTP(w, req)
 	}
 }
