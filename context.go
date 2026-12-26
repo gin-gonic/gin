@@ -1013,27 +1013,7 @@ func (c *Context) ClientIP() string {
 		}
 	}
 
-	var (
-		trusted  bool
-		remoteIP net.IP
-	)
-	// If gin is listening a unix socket, always trust it.
-	localAddr, ok := c.Request.Context().Value(http.LocalAddrContextKey).(net.Addr)
-	if ok && strings.HasPrefix(localAddr.Network(), "unix") {
-		trusted = true
-	}
-
-	// Fallback
-	if !trusted {
-		// It also checks if the remoteIP is a trusted proxy or not.
-		// In order to perform this validation, it will see if the IP is contained within at least one of the CIDR blocks
-		// defined by Engine.SetTrustedProxies()
-		remoteIP = net.ParseIP(c.RemoteIP())
-		if remoteIP == nil {
-			return ""
-		}
-		trusted = c.engine.isTrustedProxy(remoteIP)
-	}
+	trusted, remoteIP := c.trustedProxy()
 
 	if trusted && c.engine.ForwardedByClientIP && c.engine.RemoteIPHeaders != nil {
 		for _, headerName := range c.engine.RemoteIPHeaders {
@@ -1044,7 +1024,24 @@ func (c *Context) ClientIP() string {
 			}
 		}
 	}
+	if remoteIP == nil {
+		return ""
+	}
 	return remoteIP.String()
+}
+
+// trustedProxy reports whether forwarded headers may be trusted.
+func (c *Context) trustedProxy() (trusted bool, remoteIP net.IP) {
+	localAddr, ok := c.Request.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if ok && strings.HasPrefix(localAddr.Network(), "unix") {
+		return true, nil
+	}
+	remoteIP = net.ParseIP(c.RemoteIP())
+	if remoteIP == nil {
+		return false, nil
+	}
+	// A Context built without an engine has no trusted proxies.
+	return c.engine != nil && c.engine.isTrustedProxy(remoteIP), remoteIP
 }
 
 // RemoteIP parses the IP from Request.RemoteAddr, normalizes and returns the IP (without the port).
@@ -1072,30 +1069,68 @@ func (c *Context) IsWebsocket() bool {
 }
 
 // Scheme returns the HTTP scheme of the request ("http" or "https").
-// When running behind reverse proxies or load balancers `Request.URL.Scheme` is usually empty.
+// When running behind reverse proxies or load balancers `Request.URL.Scheme` is usually empty;
 // the original scheme is commonly forwarded via headers such as X-Forwarded-Proto.
+// Headers are only trusted from a trusted proxy (Engine.SetTrustedProxies) or a unix socket.
 // Reference:
 // https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-Proto
 func (c *Context) Scheme() string {
 	if c.Request.TLS != nil {
 		return "https"
 	}
-	if scheme := c.requestHeader("X-Forwarded-Proto"); scheme != "" {
+	if trusted, _ := c.trustedProxy(); !trusted {
+		return "http"
+	}
+	// The last value is the one added by the nearest proxy.
+	if values := c.Request.Header.Values("X-Forwarded-Proto"); len(values) > 0 {
+		if scheme := lastScheme(values); scheme != "" {
+			return scheme
+		}
+		return "http"
+	}
+	if scheme := lastScheme(c.Request.Header.Values("X-Forwarded-Protocol")); scheme != "" {
 		return scheme
 	}
-	if scheme := c.requestHeader("X-Forwarded-Protocol"); scheme != "" {
-		return scheme
-	}
-	if ssl := c.requestHeader("X-Forwarded-Ssl"); ssl == "on" {
+	if strings.EqualFold(lastHeaderValue(c.Request.Header.Values("X-Forwarded-Ssl")), "on") {
 		return "https"
 	}
-	if scheme := c.requestHeader("X-Url-Scheme"); scheme != "" {
+	if scheme := lastScheme(c.Request.Header.Values("X-Url-Scheme")); scheme != "" {
 		return scheme
 	}
-	if scheme := c.Request.URL.Scheme; scheme != "" {
+	if scheme := normalizeScheme(c.Request.URL.Scheme); scheme != "" {
 		return scheme
 	}
 	return "http"
+}
+
+func lastScheme(values []string) string {
+	return normalizeScheme(lastHeaderValue(values))
+}
+
+// lastHeaderValue returns the last element of a comma-separated header that
+// may span several lines, which is the one added by the nearest proxy.
+func lastHeaderValue(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	value := values[len(values)-1]
+	if i := strings.LastIndexByte(value, ','); i >= 0 {
+		value = value[i+1:]
+	}
+	return strings.TrimSpace(value)
+}
+
+// normalizeScheme returns "http" or "https", or an empty string for an unknown
+// scheme. Some proxies forward WebSocket handshakes as "ws" or "wss".
+func normalizeScheme(scheme string) string {
+	switch strings.ToLower(scheme) {
+	case "http", "ws":
+		return "http"
+	case "https", "wss":
+		return "https"
+	default:
+		return ""
+	}
 }
 
 func (c *Context) requestHeader(key string) string {
