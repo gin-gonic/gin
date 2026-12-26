@@ -7,6 +7,8 @@ package binding
 import (
 	"errors"
 	"net/http"
+
+	"github.com/gin-gonic/gin/internal/querybody"
 )
 
 const defaultMemory = 32 << 20
@@ -22,10 +24,13 @@ func (formBinding) Name() string {
 }
 
 func (formBinding) Bind(req *http.Request, obj any) error {
-	if err := req.ParseForm(); err != nil {
+	if err := querybody.ParseForm(req); err != nil {
 		return err
 	}
-	if err := req.ParseMultipartForm(defaultMemory); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+	if err := req.ParseMultipartForm(
+		defaultMemory,
+	); err != nil &&
+		!errors.Is(err, http.ErrNotMultipart) {
 		return err
 	}
 	if err := mapForm(obj, req.Form); err != nil {
@@ -39,7 +44,7 @@ func (formPostBinding) Name() string {
 }
 
 func (formPostBinding) Bind(req *http.Request, obj any) error {
-	if err := req.ParseForm(); err != nil {
+	if err := querybody.ParseForm(req); err != nil {
 		return err
 	}
 	if err := mapForm(obj, req.PostForm); err != nil {
@@ -53,7 +58,7 @@ func (formMultipartBinding) Name() string {
 }
 
 func (formMultipartBinding) Bind(req *http.Request, obj any) error {
-	if err := req.ParseMultipartForm(defaultMemory); err != nil {
+	if err := querybody.ParseMultipartForm(req, defaultMemory); err != nil {
 		return err
 	}
 	if err := mappingByPtr(obj, (*multipartRequest)(req), "form"); err != nil {
