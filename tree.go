@@ -39,7 +39,7 @@ func (ps Params) Get(name string) (string, bool) {
 // If no matching Param is found, an empty string is returned.
 func (ps Params) ByName(name string) (va string) {
 	va, _ = ps.Get(name)
-	return
+	return va
 }
 
 type methodTree struct {
@@ -188,7 +188,7 @@ walk:
 			}
 
 			// Check if a child with the next path byte exists
-			for i, max_ := 0, len(n.indices); i < max_; i++ {
+			for i := range len(n.indices) {
 				if c == n.indices[i] {
 					parentFullPathIndex += len(n.path)
 					i = n.incrementChildPrio(i)
@@ -226,7 +226,8 @@ walk:
 				if n.nType != catchAll {
 					pathSeg, _, _ = strings.Cut(pathSeg, "/")
 				}
-				prefix := fullPath[:strings.Index(fullPath, pathSeg)] + n.path
+				// pathSeg is taken from path, which is a suffix of fullPath, so Index never returns -1.
+				prefix := fullPath[:strings.Index(fullPath, pathSeg)] + n.path //nolint:gocritic // see comment above
 				panic("'" + pathSeg +
 					"' in new path '" + fullPath +
 					"' conflicts with existing wildcard '" + n.path +
@@ -285,7 +286,7 @@ func findWildcard(path string) (wildcard string, i int, valid bool) {
 	return "", -1, false
 }
 
-func (n *node) insertChild(path string, fullPath string, handlers HandlersChain) {
+func (n *node) insertChild(path, fullPath string, handlers HandlersChain) {
 	for {
 		// Find prefix until first wildcard
 		wildcard, i, valid := findWildcard(path)
@@ -342,7 +343,9 @@ func (n *node) insertChild(path string, fullPath string, handlers HandlersChain)
 
 		// catchAll
 		if i+len(wildcard) != len(path) {
-			panic("catch-all routes are only allowed at the end of the path in path '" + fullPath + "'")
+			panic(
+				"catch-all routes are only allowed at the end of the path in path '" + fullPath + "'",
+			)
 		}
 
 		if len(n.path) > 0 && n.path[len(n.path)-1] == '/' {
@@ -415,8 +418,22 @@ type skippedNode struct {
 // If no handle can be found, a TSR (trailing slash redirect) recommendation is
 // made if a handle exists with an extra (without the) trailing slash for the
 // given path.
-func (n *node) getValue(path string, params *Params, skippedNodes *[]skippedNode, unescape bool) (value nodeValue) {
+func (n *node) getValue(
+	path string,
+	params *Params,
+	skippedNodes *[]skippedNode,
+	unescape bool,
+) (value nodeValue) {
 	var globalParamsCount int16
+
+	// Reset the skipped-nodes stack on entry. getValue is called once per
+	// method tree (e.g. in the HandleMethodNotAllowed loop) reusing the same
+	// pooled Context stack. Without this reset the residue from a previous
+	// tree leaks into the next call. The walk grows the stack with append:
+	// a context allocated before addRoute raised maxSections must still be
+	// able to record one more backtrack frame. A raw reslice of the capacity
+	// captured at pool allocation panics with "slice bounds out of range".
+	*skippedNodes = (*skippedNodes)[:0]
 
 walk: // Outer loop for walking the tree
 	for {
@@ -431,9 +448,7 @@ walk: // Outer loop for walking the tree
 					if c == idxc {
 						//  strings.HasPrefix(n.children[len(n.children)-1].path, ":") == n.wildChild
 						if n.wildChild {
-							index := len(*skippedNodes)
-							*skippedNodes = (*skippedNodes)[:index+1]
-							(*skippedNodes)[index] = skippedNode{
+							*skippedNodes = append(*skippedNodes, skippedNode{
 								path: prefix + path,
 								node: &node{
 									path:      n.path,
@@ -445,7 +460,7 @@ walk: // Outer loop for walking the tree
 									fullPath:  n.fullPath,
 								},
 								paramsCount: globalParamsCount,
-							}
+							})
 						}
 
 						n = n.children[i]
@@ -700,7 +715,12 @@ func shiftNRuneBytes(rb [4]byte, n int) [4]byte {
 }
 
 // findCaseInsensitivePathRec recursively performs a case-insensitive path lookup.
-func (n *node) findCaseInsensitivePathRec(path string, ciPath []byte, rb [4]byte, fixTrailingSlash bool) []byte {
+func (n *node) findCaseInsensitivePathRec(
+	path string,
+	ciPath []byte,
+	rb [4]byte,
+	fixTrailingSlash bool,
+) []byte {
 	npLen := len(n.path)
 
 walk: // Outer loop for walking the tree
