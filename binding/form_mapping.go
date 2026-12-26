@@ -5,11 +5,13 @@
 package binding
 
 import (
+	"encoding"
 	"errors"
 	"fmt"
 	"maps"
 	"mime/multipart"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +38,7 @@ func mapForm(ptr any, form map[string][]string) error {
 	return mapFormByTag(ptr, form, "form")
 }
 
+// MapFormWithTag maps form values onto ptr, matching them by the given struct tag (e.g. "form" or "uri").
 func MapFormWithTag(ptr any, form map[string][]string, tag string) error {
 	return mapFormByTag(ptr, form, tag)
 }
@@ -46,7 +49,7 @@ func mapFormByTag(ptr any, form map[string][]string, tag string) error {
 	// Check if ptr is a map
 	ptrVal := reflect.ValueOf(ptr)
 	var pointed any
-	if ptrVal.Kind() == reflect.Ptr {
+	if ptrVal.Kind() == reflect.Pointer {
 		ptrVal = ptrVal.Elem()
 		pointed = ptrVal.Interface()
 	}
@@ -63,7 +66,12 @@ func mapFormByTag(ptr any, form map[string][]string, tag string) error {
 
 // setter tries to set value on a walking by fields of a struct
 type setter interface {
-	TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (isSet bool, err error)
+	TrySet(
+		value reflect.Value,
+		field reflect.StructField,
+		key string,
+		opt setOptions,
+	) (isSet bool, err error)
 }
 
 type formSource map[string][]string
@@ -71,30 +79,45 @@ type formSource map[string][]string
 var _ setter = formSource(nil)
 
 // TrySet tries to set a value by request's form source (like map[string][]string)
-func (form formSource) TrySet(value reflect.Value, field reflect.StructField, tagValue string, opt setOptions) (isSet bool, err error) {
+func (form formSource) TrySet(
+	value reflect.Value,
+	field reflect.StructField,
+	tagValue string,
+	opt setOptions,
+) (isSet bool, err error) {
 	return setByForm(value, field, form, tagValue, opt)
 }
 
 func mappingByPtr(ptr any, setter setter, tag string) error {
-	_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag)
+	_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag, nil)
 	return err
 }
 
-func mapping(value reflect.Value, field reflect.StructField, setter setter, tag string) (bool, error) {
+// mapping sets value from setter, walking struct fields recursively.
+// parents holds the struct types whose fields are being mapped on the
+// current path; a struct type that is already there is not walked again,
+// which stops self-referencing types from recursing forever.
+func mapping(
+	value reflect.Value,
+	field reflect.StructField,
+	setter setter,
+	tag string,
+	parents []reflect.Type,
+) (bool, error) {
 	if field.Tag.Get(tag) == "-" { // just ignoring this field
 		return false, nil
 	}
 
 	vKind := value.Kind()
 
-	if vKind == reflect.Ptr {
+	if vKind == reflect.Pointer {
 		var isNew bool
 		vPtr := value
 		if value.IsNil() {
 			isNew = true
 			vPtr = reflect.New(value.Type().Elem())
 		}
-		isSet, err := mapping(vPtr.Elem(), field, setter, tag)
+		isSet, err := mapping(vPtr.Elem(), field, setter, tag, parents)
 		if err != nil {
 			return false, err
 		}
@@ -116,14 +139,18 @@ func mapping(value reflect.Value, field reflect.StructField, setter setter, tag 
 
 	if vKind == reflect.Struct {
 		tValue := value.Type()
+		if slices.Contains(parents, tValue) {
+			return false, nil
+		}
+		parents = append(parents, tValue)
 
 		var isSet bool
-		for i := 0; i < value.NumField(); i++ {
+		for i := range value.NumField() {
 			sf := tValue.Field(i)
 			if sf.PkgPath != "" && !sf.Anonymous { // unexported
 				continue
 			}
-			ok, err := mapping(value.Field(i), sf, setter, tag)
+			ok, err := mapping(value.Field(i), sf, setter, tag, parents)
 			if err != nil {
 				return false, err
 			}
@@ -137,9 +164,16 @@ func mapping(value reflect.Value, field reflect.StructField, setter setter, tag 
 type setOptions struct {
 	isDefaultExists bool
 	defaultValue    string
+	// parser specifies what interface to use for reading the request & default values (e.g. `encoding.TextUnmarshaler`)
+	parser string
 }
 
-func tryToSetValue(value reflect.Value, field reflect.StructField, setter setter, tag string) (bool, error) {
+func tryToSetValue(
+	value reflect.Value,
+	field reflect.StructField,
+	setter setter,
+	tag string,
+) (bool, error) {
 	var tagValue string
 	var setOpt setOptions
 
@@ -160,18 +194,35 @@ func tryToSetValue(value reflect.Value, field reflect.StructField, setter setter
 		if k, v := head(opt, "="); k == "default" {
 			setOpt.isDefaultExists = true
 			setOpt.defaultValue = v
+		} else if k, v = head(opt, "="); k == "parser" {
+			setOpt.parser = v
+		}
+	}
 
-			// convert semicolon-separated default values to csv-separated values for processing in setByForm
-			if field.Type.Kind() == reflect.Slice || field.Type.Kind() == reflect.Array {
-				cfTag := field.Tag.Get("collection_format")
-				if cfTag == "" || cfTag == "multi" || cfTag == "csv" {
-					setOpt.defaultValue = strings.ReplaceAll(v, ";", ",")
-				}
-			}
+	// convert semicolon-separated default values to csv-separated values for processing in setByForm
+	if setOpt.isDefaultExists && (value.Kind() == reflect.Slice || value.Kind() == reflect.Array) {
+		cfTag := field.Tag.Get("collection_format")
+		// a pointer to a type with its own unmarshaler receives the default value as written
+		isCustomPtr := field.Type.Kind() == reflect.Pointer &&
+			hasCustomUnmarshaler(value, setOpt.parser)
+		if !isCustomPtr && (cfTag == "" || cfTag == "multi" || cfTag == "csv") {
+			setOpt.defaultValue = strings.ReplaceAll(setOpt.defaultValue, ";", ",")
 		}
 	}
 
 	return setter.TrySet(value, field, tagValue, setOpt)
+}
+
+// hasCustomUnmarshaler reports whether setByForm hands the raw value to the type's own unmarshaler.
+func hasCustomUnmarshaler(value reflect.Value, parser string) bool {
+	ptr := value.Addr().Interface()
+	if parser == "encoding.TextUnmarshaler" {
+		if _, ok := ptr.(encoding.TextUnmarshaler); ok {
+			return true
+		}
+	}
+	_, ok := ptr.(BindUnmarshaler)
+	return ok
 }
 
 // BindUnmarshaler is the interface used to wrap the UnmarshalParam method.
@@ -184,11 +235,23 @@ type BindUnmarshaler interface {
 // If the value implements the BindUnmarshaler interface, it will be used to set the value, we will return `true`
 // to skip the default value setting.
 func trySetCustom(val string, value reflect.Value) (isSet bool, err error) {
-	switch v := value.Addr().Interface().(type) {
-	case BindUnmarshaler:
+	if v, ok := reflect.TypeAssert[BindUnmarshaler](value.Addr()); ok {
 		return true, v.UnmarshalParam(val)
 	}
 	return false, nil
+}
+
+// trySetUsingParser tries to set a custom type value based on the presence of the "parser" tag on the field.
+// If the parser tag does not exist or does not match any of the supported parsers, gin will skip over this.
+func trySetUsingParser(val string, value reflect.Value, parser string) (isSet bool, err error) {
+	if parser != "encoding.TextUnmarshaler" {
+		return false, nil
+	}
+	v, ok := reflect.TypeAssert[encoding.TextUnmarshaler](value.Addr())
+	if !ok {
+		return false, nil
+	}
+	return true, v.UnmarshalText([]byte(val))
 }
 
 func trySplit(vs []string, field reflect.StructField) (newVs []string, err error) {
@@ -208,7 +271,10 @@ func trySplit(vs []string, field reflect.StructField) (newVs []string, err error
 	case "pipes":
 		sep = "|"
 	default:
-		return vs, fmt.Errorf("%s is not supported in the collection_format. (csv, ssv, pipes)", cfTag)
+		return vs, fmt.Errorf(
+			"%s is not supported in the collection_format. (multi, csv, ssv, tsv, pipes)",
+			cfTag,
+		)
 	}
 
 	totalLength := 0
@@ -217,13 +283,19 @@ func trySplit(vs []string, field reflect.StructField) (newVs []string, err error
 	}
 	newVs = make([]string, 0, totalLength)
 	for _, v := range vs {
-		newVs = append(newVs, strings.Split(v, sep)...)
+		newVs = slices.AppendSeq(newVs, strings.SplitSeq(v, sep))
 	}
 
 	return newVs, nil
 }
 
-func setByForm(value reflect.Value, field reflect.StructField, form map[string][]string, tagValue string, opt setOptions) (isSet bool, err error) {
+func setByForm(
+	value reflect.Value,
+	field reflect.StructField,
+	form map[string][]string,
+	tagValue string,
+	opt setOptions,
+) (isSet bool, err error) {
 	vs, ok := form[tagValue]
 	if !ok && !opt.isDefaultExists {
 		return false, nil
@@ -244,7 +316,9 @@ func setByForm(value reflect.Value, field reflect.StructField, form map[string][
 			}
 		}
 
-		if ok, err = trySetCustom(vs[0], value); ok {
+		if ok, err = trySetUsingParser(vs[0], value, opt.parser); ok {
+			return ok, err
+		} else if ok, err = trySetCustom(vs[0], value); ok {
 			return ok, err
 		}
 
@@ -252,7 +326,7 @@ func setByForm(value reflect.Value, field reflect.StructField, form map[string][
 			return false, err
 		}
 
-		return true, setSlice(vs, value, field)
+		return true, setSlice(vs, value, field, opt)
 	case reflect.Array:
 		if len(vs) == 0 {
 			if !opt.isDefaultExists {
@@ -267,7 +341,9 @@ func setByForm(value reflect.Value, field reflect.StructField, form map[string][
 			}
 		}
 
-		if ok, err = trySetCustom(vs[0], value); ok {
+		if ok, err = trySetUsingParser(vs[0], value, opt.parser); ok {
+			return ok, err
+		} else if ok, err = trySetCustom(vs[0], value); ok {
 			return ok, err
 		}
 
@@ -279,27 +355,42 @@ func setByForm(value reflect.Value, field reflect.StructField, form map[string][
 			return false, fmt.Errorf("%q is not valid value for %s", vs, value.Type().String())
 		}
 
-		return true, setArray(vs, value, field)
+		return true, setArray(vs, value, field, opt)
 	default:
 		var val string
-		if !ok {
+		if !ok || len(vs) == 0 || (len(vs) > 0 && vs[0] == "") {
 			val = opt.defaultValue
+		} else if len(vs) > 0 {
+			val = vs[0]
 		}
 
-		if len(vs) > 0 {
-			val = vs[0]
-			if val == "" {
-				val = opt.defaultValue
-			}
-		}
-		if ok, err := trySetCustom(val, value); ok {
+		if ok, err = trySetUsingParser(val, value, opt.parser); ok {
+			return ok, err
+		} else if ok, err = trySetCustom(val, value); ok {
 			return ok, err
 		}
-		return true, setWithProperType(val, value, field)
+		return true, setWithProperType(val, value, field, opt)
 	}
 }
 
-func setWithProperType(val string, value reflect.Value, field reflect.StructField) error {
+func setWithProperType(
+	val string,
+	value reflect.Value,
+	field reflect.StructField,
+	opt setOptions,
+) error {
+	// this if-check is required for parsing nested types like []MyId, where MyId is [12]byte
+	if ok, err := trySetUsingParser(val, value, opt.parser); ok {
+		return err
+	} else if ok, err = trySetCustom(val, value); ok {
+		return err
+	}
+
+	// If it is a string type, no spaces are removed, and the user data is not modified here
+	if value.Kind() != reflect.String {
+		val = strings.TrimSpace(val)
+	}
+
 	switch value.Kind() {
 	case reflect.Int:
 		return setIntField(val, 0, value)
@@ -310,8 +401,7 @@ func setWithProperType(val string, value reflect.Value, field reflect.StructFiel
 	case reflect.Int32:
 		return setIntField(val, 32, value)
 	case reflect.Int64:
-		switch value.Interface().(type) {
-		case time.Duration:
+		if _, ok := reflect.TypeAssert[time.Duration](value); ok {
 			return setTimeDuration(val, value)
 		}
 		return setIntField(val, 64, value)
@@ -343,11 +433,11 @@ func setWithProperType(val string, value reflect.Value, field reflect.StructFiel
 		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
 	case reflect.Map:
 		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
-	case reflect.Ptr:
+	case reflect.Pointer:
 		if !value.Elem().IsValid() {
 			value.Set(reflect.New(value.Type().Elem()))
 		}
-		return setWithProperType(val, value.Elem(), field)
+		return setWithProperType(val, value.Elem(), field, opt)
 	default:
 		return errUnknownType
 	}
@@ -404,6 +494,11 @@ func setTimeField(val string, structField reflect.StructField, value reflect.Val
 		timeFormat = time.RFC3339
 	}
 
+	if val == "" {
+		value.Set(reflect.ValueOf(time.Time{}))
+		return nil
+	}
+
 	switch tf := strings.ToLower(timeFormat); tf {
 	case "unix", "unixmilli", "unixmicro", "unixnano":
 		tv, err := strconv.ParseInt(val, 10, 64)
@@ -424,11 +519,6 @@ func setTimeField(val string, structField reflect.StructField, value reflect.Val
 		}
 
 		value.Set(reflect.ValueOf(t))
-		return nil
-	}
-
-	if val == "" {
-		value.Set(reflect.ValueOf(time.Time{}))
 		return nil
 	}
 
@@ -454,9 +544,9 @@ func setTimeField(val string, structField reflect.StructField, value reflect.Val
 	return nil
 }
 
-func setArray(vals []string, value reflect.Value, field reflect.StructField) error {
+func setArray(vals []string, value reflect.Value, field reflect.StructField, opt setOptions) error {
 	for i, s := range vals {
-		err := setWithProperType(s, value.Index(i), field)
+		err := setWithProperType(s, value.Index(i), field, opt)
 		if err != nil {
 			return err
 		}
@@ -464,9 +554,9 @@ func setArray(vals []string, value reflect.Value, field reflect.StructField) err
 	return nil
 }
 
-func setSlice(vals []string, value reflect.Value, field reflect.StructField) error {
+func setSlice(vals []string, value reflect.Value, field reflect.StructField, opt setOptions) error {
 	slice := reflect.MakeSlice(value.Type(), len(vals), len(vals))
-	err := setArray(vals, slice, field)
+	err := setArray(vals, slice, field, opt)
 	if err != nil {
 		return err
 	}
@@ -475,6 +565,10 @@ func setSlice(vals []string, value reflect.Value, field reflect.StructField) err
 }
 
 func setTimeDuration(val string, value reflect.Value) error {
+	if val == "" {
+		val = "0"
+	}
+
 	d, err := time.ParseDuration(val)
 	if err != nil {
 		return err
@@ -483,7 +577,7 @@ func setTimeDuration(val string, value reflect.Value) error {
 	return nil
 }
 
-func head(str, sep string) (head string, tail string) {
+func head(str, sep string) (head, tail string) {
 	head, tail, _ = strings.Cut(str, sep)
 	return head, tail
 }
@@ -506,6 +600,9 @@ func setFormMap(ptr any, form map[string][]string) error {
 		return ErrConvertToMapString
 	}
 	for k, v := range form {
+		if len(v) == 0 {
+			continue
+		}
 		ptrMap[k] = v[len(v)-1] // pick last
 	}
 

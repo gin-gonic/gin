@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// testRequest sends a request and validates its response.
 // params[0]=url example:http://127.0.0.1:8080/index (cannot be empty)
 // params[1]=response status (custom compare status) default:"200 OK"
 // params[2]=response body (custom compare content)  default:"it worked"
@@ -64,15 +64,16 @@ func testRequest(t *testing.T, params ...string) {
 }
 
 func TestRunEmpty(t *testing.T) {
-	os.Setenv("PORT", "")
+	t.Setenv("PORT", "")
 	router := New()
 	go func() {
 		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 		assert.NoError(t, router.Run())
 	}()
-	// have to wait for the goroutine to start and run the server
-	// otherwise the main thread will complete
-	time.Sleep(5 * time.Millisecond)
+
+	// Wait for server to be ready with exponential backoff
+	err := waitForServerReady("http://localhost:8080/example", 10)
+	require.NoError(t, err, "server should start successfully")
 
 	require.Error(t, router.Run(":8080"))
 	testRequest(t, "http://localhost:8080/example")
@@ -85,7 +86,7 @@ func TestBadTrustedCIDRs(t *testing.T) {
 
 /* legacy tests
 func TestBadTrustedCIDRsForRun(t *testing.T) {
-	os.Setenv("PORT", "")
+	t.Setenv("PORT", "")
 	router := New()
 	router.TrustedProxies = []string{"hello/world"}
 	require.Error(t, router.Run(":8080"))
@@ -95,9 +96,7 @@ func TestBadTrustedCIDRsForRunUnix(t *testing.T) {
 	router := New()
 	router.TrustedProxies = []string{"hello/world"}
 
-	unixTestSocket := filepath.Join(os.TempDir(), "unix_unit_test")
-
-	defer os.Remove(unixTestSocket)
+	unixTestSocket := filepath.Join(t.TempDir(), "unix_unit_test")
 
 	go func() {
 		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
@@ -146,7 +145,7 @@ func TestBadTrustedCIDRsForRunListener(t *testing.T) {
 }
 
 func TestBadTrustedCIDRsForRunTLS(t *testing.T) {
-	os.Setenv("PORT", "")
+	t.Setenv("PORT", "")
 	router := New()
 	router.TrustedProxies = []string{"hello/world"}
 	require.Error(t, router.RunTLS(":8080", "./testdata/certificate/cert.pem", "./testdata/certificate/key.pem"))
@@ -158,14 +157,24 @@ func TestRunTLS(t *testing.T) {
 	go func() {
 		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 
-		assert.NoError(t, router.RunTLS(":8443", "./testdata/certificate/cert.pem", "./testdata/certificate/key.pem"))
+		assert.NoError(
+			t,
+			router.RunTLS(
+				":8443",
+				"./testdata/certificate/cert.pem",
+				"./testdata/certificate/key.pem",
+			),
+		)
 	}()
 
 	// have to wait for the goroutine to start and run the server
 	// otherwise the main thread will complete
 	time.Sleep(5 * time.Millisecond)
 
-	require.Error(t, router.RunTLS(":8443", "./testdata/certificate/cert.pem", "./testdata/certificate/key.pem"))
+	require.Error(
+		t,
+		router.RunTLS(":8443", "./testdata/certificate/cert.pem", "./testdata/certificate/key.pem"),
+	)
 	testRequest(t, "https://localhost:8443/example")
 }
 
@@ -195,27 +204,38 @@ func TestPusher(t *testing.T) {
 			c.String(http.StatusOK, "it worked")
 		})
 
-		assert.NoError(t, router.RunTLS(":8449", "./testdata/certificate/cert.pem", "./testdata/certificate/key.pem"))
+		assert.NoError(
+			t,
+			router.RunTLS(
+				":8449",
+				"./testdata/certificate/cert.pem",
+				"./testdata/certificate/key.pem",
+			),
+		)
 	}()
 
 	// have to wait for the goroutine to start and run the server
 	// otherwise the main thread will complete
 	time.Sleep(5 * time.Millisecond)
 
-	require.Error(t, router.RunTLS(":8449", "./testdata/certificate/cert.pem", "./testdata/certificate/key.pem"))
+	require.Error(
+		t,
+		router.RunTLS(":8449", "./testdata/certificate/cert.pem", "./testdata/certificate/key.pem"),
+	)
 	testRequest(t, "https://localhost:8449/pusher")
 }
 
 func TestRunEmptyWithEnv(t *testing.T) {
-	os.Setenv("PORT", "3123")
+	t.Setenv("PORT", "3123")
 	router := New()
 	go func() {
 		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 		assert.NoError(t, router.Run())
 	}()
-	// have to wait for the goroutine to start and run the server
-	// otherwise the main thread will complete
-	time.Sleep(5 * time.Millisecond)
+
+	// Wait for server to be ready with exponential backoff
+	err := waitForServerReady("http://localhost:3123/example", 10)
+	require.NoError(t, err, "server should start successfully")
 
 	require.Error(t, router.Run(":3123"))
 	testRequest(t, "http://localhost:3123/example")
@@ -234,9 +254,10 @@ func TestRunWithPort(t *testing.T) {
 		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 		assert.NoError(t, router.Run(":5150"))
 	}()
-	// have to wait for the goroutine to start and run the server
-	// otherwise the main thread will complete
-	time.Sleep(5 * time.Millisecond)
+
+	// Wait for server to be ready with exponential backoff
+	err := waitForServerReady("http://localhost:5150/example", 10)
+	require.NoError(t, err, "server should start successfully")
 
 	require.Error(t, router.Run(":5150"))
 	testRequest(t, "http://localhost:5150/example")
@@ -245,9 +266,7 @@ func TestRunWithPort(t *testing.T) {
 func TestUnixSocket(t *testing.T) {
 	router := New()
 
-	unixTestSocket := filepath.Join(os.TempDir(), "unix_unit_test")
-
-	defer os.Remove(unixTestSocket)
+	unixTestSocket := filepath.Join(t.TempDir(), "unix_unit_test")
 
 	go func() {
 		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
@@ -271,6 +290,33 @@ func TestUnixSocket(t *testing.T) {
 	assert.Contains(t, response, "it worked", "resp body should match")
 }
 
+func TestUnixSocketReadHeaderTimeout(t *testing.T) {
+	router := New()
+	router.ReadHeaderTimeout = 50 * time.Millisecond
+
+	unixTestSocket := filepath.Join(t.TempDir(), "s")
+
+	go func() {
+		assert.NoError(t, router.RunUnix(unixTestSocket))
+	}()
+
+	// retry until the goroutine has started the server
+	var c net.Conn
+	require.Eventually(t, func() bool {
+		var err error
+		c, err = net.Dial("unix", unixTestSocket)
+		return err == nil
+	}, 2*time.Second, 5*time.Millisecond)
+	defer c.Close()
+
+	// send an incomplete request header and wait for the server to drop it
+	fmt.Fprint(c, "GET /example HTTP/1.1\r\nHost: localhost\r\n")
+	require.NoError(t, c.SetReadDeadline(time.Now().Add(2*time.Second)))
+
+	_, err := io.ReadAll(c)
+	require.NoError(t, err, "server should close the connection before the read deadline")
+}
+
 func TestBadUnixSocket(t *testing.T) {
 	router := New()
 	require.Error(t, router.RunUnix("#/tmp/unix_unit_test"))
@@ -281,35 +327,47 @@ func TestRunQUIC(t *testing.T) {
 	go func() {
 		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
 
-		assert.NoError(t, router.RunQUIC(":8443", "./testdata/certificate/cert.pem", "./testdata/certificate/key.pem"))
+		assert.NoError(
+			t,
+			router.RunQUIC(
+				":8443",
+				"./testdata/certificate/cert.pem",
+				"./testdata/certificate/key.pem",
+			),
+		)
 	}()
 
 	// have to wait for the goroutine to start and run the server
 	// otherwise the main thread will complete
 	time.Sleep(5 * time.Millisecond)
 
-	require.Error(t, router.RunQUIC(":8443", "./testdata/certificate/cert.pem", "./testdata/certificate/key.pem"))
+	require.Error(
+		t,
+		router.RunQUIC(
+			":8443",
+			"./testdata/certificate/cert.pem",
+			"./testdata/certificate/key.pem",
+		),
+	)
 	testRequest(t, "https://localhost:8443/example")
 }
 
 func TestFileDescriptor(t *testing.T) {
+	if isWindows() {
+		t.Skip("not supported by windows")
+	}
+
 	router := New()
 
 	addr, err := net.ResolveTCPAddr("tcp", "localhost:0")
 	require.NoError(t, err)
 	listener, err := net.ListenTCP("tcp", addr)
 	require.NoError(t, err)
-	socketFile, err := listener.File()
-	if isWindows() {
-		// not supported by windows, it is unimplemented now
-		require.Error(t, err)
-	} else {
-		require.NoError(t, err)
-	}
+	defer listener.Close()
 
-	if socketFile == nil {
-		return
-	}
+	socketFile, err := listener.File()
+	require.NoError(t, err)
+	defer socketFile.Close()
 
 	go func() {
 		router.GET("/example", func(c *Context) { c.String(http.StatusOK, "it worked") })
@@ -396,19 +454,15 @@ func TestConcurrentHandleContext(t *testing.T) {
 
 	var wg sync.WaitGroup
 	iterations := 200
-	wg.Add(iterations)
-	for i := 0; i < iterations; i++ {
-		go func() {
-			req, err := http.NewRequest(http.MethodGet, "/", nil)
-			assert.NoError(t, err)
-
+	for range iterations {
+		wg.Go(func() {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, req)
 
 			assert.Equal(t, "it worked", w.Body.String(), "resp body should match")
 			assert.Equal(t, 200, w.Code, "should get a 200")
-			wg.Done()
-		}()
+		})
 	}
 	wg.Wait()
 }
@@ -442,31 +496,88 @@ func TestTreeRunDynamicRouting(t *testing.T) {
 	router.GET("/:cc/:dd/ee", func(c *Context) { c.String(http.StatusOK, "/:cc/:dd/ee") })
 	router.GET("/:cc/:dd/f", func(c *Context) { c.String(http.StatusOK, "/:cc/:dd/f") })
 	router.GET("/:cc/:dd/:ee/ff", func(c *Context) { c.String(http.StatusOK, "/:cc/:dd/:ee/ff") })
-	router.GET("/:cc/:dd/:ee/:ff/gg", func(c *Context) { c.String(http.StatusOK, "/:cc/:dd/:ee/:ff/gg") })
-	router.GET("/:cc/:dd/:ee/:ff/:gg/hh", func(c *Context) { c.String(http.StatusOK, "/:cc/:dd/:ee/:ff/:gg/hh") })
+	router.GET(
+		"/:cc/:dd/:ee/:ff/gg",
+		func(c *Context) { c.String(http.StatusOK, "/:cc/:dd/:ee/:ff/gg") },
+	)
+	router.GET(
+		"/:cc/:dd/:ee/:ff/:gg/hh",
+		func(c *Context) { c.String(http.StatusOK, "/:cc/:dd/:ee/:ff/:gg/hh") },
+	)
 	router.GET("/get/test/abc/", func(c *Context) { c.String(http.StatusOK, "/get/test/abc/") })
 	router.GET("/get/:param/abc/", func(c *Context) { c.String(http.StatusOK, "/get/:param/abc/") })
-	router.GET("/something/:paramname/thirdthing", func(c *Context) { c.String(http.StatusOK, "/something/:paramname/thirdthing") })
-	router.GET("/something/secondthing/test", func(c *Context) { c.String(http.StatusOK, "/something/secondthing/test") })
+	router.GET(
+		"/something/:paramname/thirdthing",
+		func(c *Context) { c.String(http.StatusOK, "/something/:paramname/thirdthing") },
+	)
+	router.GET(
+		"/something/secondthing/test",
+		func(c *Context) { c.String(http.StatusOK, "/something/secondthing/test") },
+	)
 	router.GET("/get/abc", func(c *Context) { c.String(http.StatusOK, "/get/abc") })
 	router.GET("/get/:param", func(c *Context) { c.String(http.StatusOK, "/get/:param") })
 	router.GET("/get/abc/123abc", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc") })
 	router.GET("/get/abc/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/:param") })
-	router.GET("/get/abc/123abc/xxx8", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8") })
-	router.GET("/get/abc/123abc/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/:param") })
-	router.GET("/get/abc/123abc/xxx8/1234", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234") })
-	router.GET("/get/abc/123abc/xxx8/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/:param") })
-	router.GET("/get/abc/123abc/xxx8/1234/ffas", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234/ffas") })
-	router.GET("/get/abc/123abc/xxx8/1234/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234/:param") })
-	router.GET("/get/abc/123abc/xxx8/1234/kkdd/12c", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234/kkdd/12c") })
-	router.GET("/get/abc/123abc/xxx8/1234/kkdd/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234/kkdd/:param") })
-	router.GET("/get/abc/:param/test", func(c *Context) { c.String(http.StatusOK, "/get/abc/:param/test") })
-	router.GET("/get/abc/123abd/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abd/:param") })
-	router.GET("/get/abc/123abddd/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abddd/:param") })
-	router.GET("/get/abc/123/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123/:param") })
-	router.GET("/get/abc/123abg/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abg/:param") })
-	router.GET("/get/abc/123abf/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abf/:param") })
-	router.GET("/get/abc/123abfff/:param", func(c *Context) { c.String(http.StatusOK, "/get/abc/123abfff/:param") })
+	router.GET(
+		"/get/abc/123abc/xxx8",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8") },
+	)
+	router.GET(
+		"/get/abc/123abc/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/:param") },
+	)
+	router.GET(
+		"/get/abc/123abc/xxx8/1234",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234") },
+	)
+	router.GET(
+		"/get/abc/123abc/xxx8/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/:param") },
+	)
+	router.GET(
+		"/get/abc/123abc/xxx8/1234/ffas",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234/ffas") },
+	)
+	router.GET(
+		"/get/abc/123abc/xxx8/1234/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234/:param") },
+	)
+	router.GET(
+		"/get/abc/123abc/xxx8/1234/kkdd/12c",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234/kkdd/12c") },
+	)
+	router.GET(
+		"/get/abc/123abc/xxx8/1234/kkdd/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abc/xxx8/1234/kkdd/:param") },
+	)
+	router.GET(
+		"/get/abc/:param/test",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/:param/test") },
+	)
+	router.GET(
+		"/get/abc/123abd/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abd/:param") },
+	)
+	router.GET(
+		"/get/abc/123abddd/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abddd/:param") },
+	)
+	router.GET(
+		"/get/abc/123/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123/:param") },
+	)
+	router.GET(
+		"/get/abc/123abg/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abg/:param") },
+	)
+	router.GET(
+		"/get/abc/123abf/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abf/:param") },
+	)
+	router.GET(
+		"/get/abc/123abfff/:param",
+		func(c *Context) { c.String(http.StatusOK, "/get/abc/123abfff/:param") },
+	)
 
 	ts := httptest.NewServer(router)
 	defer ts.Close()
@@ -513,11 +624,21 @@ func TestTreeRunDynamicRouting(t *testing.T) {
 	testRequest(t, ts.URL+"/get/aa/abc/", "", "/get/:param/abc/")
 	testRequest(t, ts.URL+"/get/abas/abc/", "", "/get/:param/abc/")
 	testRequest(t, ts.URL+"/something/secondthing/test", "", "/something/secondthing/test")
-	testRequest(t, ts.URL+"/something/secondthingaaaa/thirdthing", "", "/something/:paramname/thirdthing")
+	testRequest(
+		t,
+		ts.URL+"/something/secondthingaaaa/thirdthing",
+		"",
+		"/something/:paramname/thirdthing",
+	)
 	testRequest(t, ts.URL+"/something/abcdad/thirdthing", "", "/something/:paramname/thirdthing")
 	testRequest(t, ts.URL+"/something/se/thirdthing", "", "/something/:paramname/thirdthing")
 	testRequest(t, ts.URL+"/something/s/thirdthing", "", "/something/:paramname/thirdthing")
-	testRequest(t, ts.URL+"/something/secondthing/thirdthing", "", "/something/:paramname/thirdthing")
+	testRequest(
+		t,
+		ts.URL+"/something/secondthing/thirdthing",
+		"",
+		"/something/:paramname/thirdthing",
+	)
 	testRequest(t, ts.URL+"/get/abc", "", "/get/abc")
 	testRequest(t, ts.URL+"/get/a", "", "/get/:param")
 	testRequest(t, ts.URL+"/get/abz", "", "/get/:param")
@@ -542,13 +663,48 @@ func TestTreeRunDynamicRouting(t *testing.T) {
 	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/f", "", "/get/abc/123abc/xxx8/1234/:param")
 	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/ffa", "", "/get/abc/123abc/xxx8/1234/:param")
 	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/kka", "", "/get/abc/123abc/xxx8/1234/:param")
-	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/ffas321", "", "/get/abc/123abc/xxx8/1234/:param")
-	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/12c", "", "/get/abc/123abc/xxx8/1234/kkdd/12c")
-	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/1", "", "/get/abc/123abc/xxx8/1234/kkdd/:param")
-	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/12", "", "/get/abc/123abc/xxx8/1234/kkdd/:param")
-	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/12b", "", "/get/abc/123abc/xxx8/1234/kkdd/:param")
-	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/34", "", "/get/abc/123abc/xxx8/1234/kkdd/:param")
-	testRequest(t, ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/12c2e3", "", "/get/abc/123abc/xxx8/1234/kkdd/:param")
+	testRequest(
+		t,
+		ts.URL+"/get/abc/123abc/xxx8/1234/ffas321",
+		"",
+		"/get/abc/123abc/xxx8/1234/:param",
+	)
+	testRequest(
+		t,
+		ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/12c",
+		"",
+		"/get/abc/123abc/xxx8/1234/kkdd/12c",
+	)
+	testRequest(
+		t,
+		ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/1",
+		"",
+		"/get/abc/123abc/xxx8/1234/kkdd/:param",
+	)
+	testRequest(
+		t,
+		ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/12",
+		"",
+		"/get/abc/123abc/xxx8/1234/kkdd/:param",
+	)
+	testRequest(
+		t,
+		ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/12b",
+		"",
+		"/get/abc/123abc/xxx8/1234/kkdd/:param",
+	)
+	testRequest(
+		t,
+		ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/34",
+		"",
+		"/get/abc/123abc/xxx8/1234/kkdd/:param",
+	)
+	testRequest(
+		t,
+		ts.URL+"/get/abc/123abc/xxx8/1234/kkdd/12c2e3",
+		"",
+		"/get/abc/123abc/xxx8/1234/kkdd/:param",
+	)
 	testRequest(t, ts.URL+"/get/abc/12/test", "", "/get/abc/:param/test")
 	testRequest(t, ts.URL+"/get/abc/123abdd/test", "", "/get/abc/:param/test")
 	testRequest(t, ts.URL+"/get/abc/123abdddf/test", "", "/get/abc/:param/test")

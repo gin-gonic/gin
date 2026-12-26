@@ -11,16 +11,17 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin/internal/bytesconv"
 	filesystem "github.com/gin-gonic/gin/internal/fs"
 	"github.com/gin-gonic/gin/render"
 	"github.com/quic-go/quic-go/http3"
 	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
+	"golang.org/x/net/http2/h2c" //nolint:staticcheck // kept for Engine.UseH2C until migrating to http.Server.Protocols
 )
 
 const (
@@ -29,6 +30,12 @@ const (
 	colon                  = ":"
 	backslash              = "\\"
 )
+
+// defaultReadHeaderTimeout is the default ReadHeaderTimeout applied to the
+// http.Server created by Run, RunTLS, RunUnix and RunListener. It protects
+// against slowloris-style resource exhaustion when the caller does not configure
+// a custom http.Server.
+const defaultReadHeaderTimeout = 10 * time.Second
 
 var (
 	default404Body = []byte("404 page not found")
@@ -43,15 +50,44 @@ var defaultTrustedCIDRs = []*net.IPNet{
 		Mask: net.IPMask{0x0, 0x0, 0x0, 0x0},
 	},
 	{ // ::/0 (IPv6)
-		IP:   net.IP{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0},
-		Mask: net.IPMask{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0},
+		IP: net.IP{
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+		},
+		Mask: net.IPMask{
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+			0x0,
+		},
 	},
 }
-
-var (
-	regSafePrefix         = regexp.MustCompile("[^a-zA-Z0-9/-]+")
-	regRemoveRepeatedChar = regexp.MustCompile("/{2,}")
-)
 
 // HandlerFunc defines the handler used by gin middleware as return value.
 type HandlerFunc func(*Context)
@@ -135,16 +171,23 @@ type Engine struct {
 	ForwardedByClientIP bool
 
 	// AppEngine was deprecated.
+	//
 	// Deprecated: USE `TrustedPlatform` WITH VALUE `gin.PlatformGoogleAppEngine` INSTEAD
 	// #726 #755 If enabled, it will trust some headers starting with
 	// 'X-AppEngine...' for better integration with that PaaS.
 	AppEngine bool
 
 	// UseRawPath if enabled, the url.RawPath will be used to find parameters.
+	// The RawPath is only a hint, EscapedPath() should be use instead. (https://pkg.go.dev/net/url@master#URL)
+	// Only use RawPath if you know what you are doing.
 	UseRawPath bool
 
+	// UseEscapedPath if enable, the url.EscapedPath() will be used to find parameters
+	// It overrides UseRawPath
+	UseEscapedPath bool
+
 	// UnescapePathValues if true, the path value will be unescaped.
-	// If UseRawPath is false (by default), the UnescapePathValues effectively is true,
+	// If UseRawPath and UseEscapedPath are false (by default), the UnescapePathValues effectively is true,
 	// as url.Path gonna be used, which is already unescaped.
 	UnescapePathValues bool
 
@@ -165,6 +208,12 @@ type Engine struct {
 	// MaxMultipartMemory value of 'maxMemory' param that is given to http.Request's ParseMultipartForm
 	// method call.
 	MaxMultipartMemory int64
+
+	// ReadHeaderTimeout is the maximum duration allowed for reading the request
+	// headers by the http.Server created through Run, RunTLS, RunUnix and RunListener.
+	// If zero or negative, a default of 10 seconds is used. Set to a positive
+	// value to customize, or use a custom http.Server directly to disable it.
+	ReadHeaderTimeout time.Duration
 
 	// UseH2C enable h2c support.
 	UseH2C bool
@@ -197,6 +246,7 @@ var _ IRouter = (*Engine)(nil)
 // - HandleMethodNotAllowed: false
 // - ForwardedByClientIP:    true
 // - UseRawPath:             false
+// - UseEscapedPath: 		 false
 // - UnescapePathValues:     true
 func New(opts ...OptionFunc) *Engine {
 	debugPrintWARNINGNew()
@@ -214,9 +264,11 @@ func New(opts ...OptionFunc) *Engine {
 		RemoteIPHeaders:        []string{"X-Forwarded-For", "X-Real-IP"},
 		TrustedPlatform:        defaultPlatform,
 		UseRawPath:             false,
+		UseEscapedPath:         false,
 		RemoveExtraSlash:       false,
 		UnescapePathValues:     true,
 		MaxMultipartMemory:     defaultMultipartMemory,
+		ReadHeaderTimeout:      defaultReadHeaderTimeout,
 		trees:                  make(methodTrees, 0, 9),
 		delims:                 render.Delims{Left: "{{", Right: "}}"},
 		secureJSONPrefix:       "while(1);",
@@ -238,12 +290,14 @@ func Default(opts ...OptionFunc) *Engine {
 	return engine.With(opts...)
 }
 
+// Handler returns the engine as an http.Handler, wrapped to serve HTTP/2 without TLS (h2c) when UseH2C is set.
 func (engine *Engine) Handler() http.Handler {
 	if !engine.UseH2C {
 		return engine
 	}
 
-	h2s := &http2.Server{}
+	h2s := &http2.Server{} //nolint:staticcheck // kept for Engine.UseH2C until migrating to http.Server.Protocols
+	//nolint:staticcheck // kept for Engine.UseH2C until migrating to http.Server.Protocols
 	return h2c.NewHandler(engine, h2s)
 }
 
@@ -251,6 +305,15 @@ func (engine *Engine) allocateContext(maxParams uint16) *Context {
 	v := make(Params, 0, maxParams)
 	skippedNodes := make([]skippedNode, 0, engine.maxSections)
 	return &Context{engine: engine, params: &v, skippedNodes: &skippedNodes}
+}
+
+// getReadHeaderTimeout returns the configured ReadHeaderTimeout, or the
+// default if it is zero or negative.
+func (engine *Engine) getReadHeaderTimeout() time.Duration {
+	if engine.ReadHeaderTimeout <= 0 {
+		return defaultReadHeaderTimeout
+	}
+	return engine.ReadHeaderTimeout
 }
 
 // Delims sets template left and right delims and returns an Engine instance.
@@ -270,11 +333,17 @@ func (engine *Engine) SecureJsonPrefix(prefix string) *Engine {
 func (engine *Engine) LoadHTMLGlob(pattern string) {
 	left := engine.delims.Left
 	right := engine.delims.Right
-	templ := template.Must(template.New("").Delims(left, right).Funcs(engine.FuncMap).ParseGlob(pattern))
+	templ := template.Must(
+		template.New("").Delims(left, right).Funcs(engine.FuncMap).ParseGlob(pattern),
+	)
 
 	if IsDebugging() {
 		debugPrintLoadTemplate(templ)
-		engine.HTMLRender = render.HTMLDebug{Glob: pattern, FuncMap: engine.FuncMap, Delims: engine.delims}
+		engine.HTMLRender = render.HTMLDebug{
+			Glob:    pattern,
+			FuncMap: engine.FuncMap,
+			Delims:  engine.delims,
+		}
 		return
 	}
 
@@ -285,11 +354,20 @@ func (engine *Engine) LoadHTMLGlob(pattern string) {
 // and associates the result with HTML renderer.
 func (engine *Engine) LoadHTMLFiles(files ...string) {
 	if IsDebugging() {
-		engine.HTMLRender = render.HTMLDebug{Files: files, FuncMap: engine.FuncMap, Delims: engine.delims}
+		engine.HTMLRender = render.HTMLDebug{
+			Files:   files,
+			FuncMap: engine.FuncMap,
+			Delims:  engine.delims,
+		}
 		return
 	}
 
-	templ := template.Must(template.New("").Delims(engine.delims.Left, engine.delims.Right).Funcs(engine.FuncMap).ParseFiles(files...))
+	templ := template.Must(
+		template.New("").
+			Delims(engine.delims.Left, engine.delims.Right).
+			Funcs(engine.FuncMap).
+			ParseFiles(files...),
+	)
 	engine.SetHTMLTemplate(templ)
 }
 
@@ -297,12 +375,22 @@ func (engine *Engine) LoadHTMLFiles(files ...string) {
 // and associates the result with HTML renderer.
 func (engine *Engine) LoadHTMLFS(fs http.FileSystem, patterns ...string) {
 	if IsDebugging() {
-		engine.HTMLRender = render.HTMLDebug{FileSystem: fs, Patterns: patterns, FuncMap: engine.FuncMap, Delims: engine.delims}
+		engine.HTMLRender = render.HTMLDebug{
+			FileSystem: fs,
+			Patterns:   patterns,
+			FuncMap:    engine.FuncMap,
+			Delims:     engine.delims,
+		}
 		return
 	}
 
-	templ := template.Must(template.New("").Delims(engine.delims.Left, engine.delims.Right).Funcs(engine.FuncMap).ParseFS(
-		filesystem.FileSystem{FileSystem: fs}, patterns...))
+	templ := template.Must(
+		template.New("").
+			Delims(engine.delims.Left, engine.delims.Right).
+			Funcs(engine.FuncMap).
+			ParseFS(
+				filesystem.FileSystem{FileSystem: fs}, patterns...),
+	)
 	engine.SetHTMLTemplate(templ)
 }
 
@@ -424,7 +512,8 @@ func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
 
 			switch len(ip) {
 			case net.IPv4len:
-				trustedProxy += "/32"
+				// use ip.String() so that "::ffff:a.b.c.d" does not become an IPv6 /32
+				trustedProxy = ip.String() + "/32"
 			case net.IPv6len:
 				trustedProxy += "/128"
 			}
@@ -438,14 +527,13 @@ func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
 	return cidr, nil
 }
 
-// SetTrustedProxies set a list of network origins (IPv4 addresses,
-// IPv4 CIDRs, IPv6 addresses or IPv6 CIDRs) from which to trust
-// request's headers that contain alternative client IP when
-// `(*gin.Engine).ForwardedByClientIP` is `true`. `TrustedProxies`
-// feature is enabled by default, and it also trusts all proxies
-// by default. If you want to disable this feature, use
-// Engine.SetTrustedProxies(nil), then Context.ClientIP() will
-// return the remote address directly.
+// SetTrustedProxies sets a list of network origins (IPv4 addresses,
+// IPv4 CIDRs, IPv6 addresses or IPv6 CIDRs) from which to trust request
+// headers that contain the original client IP (when ForwardedByClientIP is
+// true) or request scheme (Context.Scheme). TrustedProxies is enabled by
+// default and trusts all proxies by default, which is not safe. Use
+// Engine.SetTrustedProxies(nil) to disable header trust. Trusted proxies must
+// overwrite X-Forwarded-Proto and remove the other scheme headers.
 func (engine *Engine) SetTrustedProxies(trustedProxies []string) error {
 	engine.trustedProxies = trustedProxies
 	return engine.parseTrustedProxies()
@@ -482,8 +570,8 @@ func (engine *Engine) validateHeader(header string) (clientIP string, valid bool
 		return "", false
 	}
 	items := strings.Split(header, ",")
-	for i := len(items) - 1; i >= 0; i-- {
-		ipStr := strings.TrimSpace(items[i])
+	for i, item := range slices.Backward(items) {
+		ipStr := strings.TrimSpace(item)
 		ip := net.ParseIP(ipStr)
 		if ip == nil {
 			break
@@ -535,22 +623,28 @@ func parseIP(ip string) net.IP {
 // Run attaches the router to a http.Server and starts listening and serving HTTP requests.
 // It is a shortcut for http.ListenAndServe(addr, router)
 // Note: this method will block the calling goroutine indefinitely unless an error happens.
+// The created http.Server is configured with a default ReadHeaderTimeout of 10 seconds
+// (configurable via Engine.ReadHeaderTimeout) to mitigate slowloris attacks.
+// For full control over timeouts, create a custom http.Server and use ServeHTTP.
 func (engine *Engine) Run(addr ...string) (err error) {
 	defer func() { debugPrintError(err) }()
 
 	if engine.isUnsafeTrustedProxies() {
-		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
-			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
+		debugPrint(
+			"[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
+				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
+		)
 	}
 	engine.updateRouteTrees()
 	address := resolveAddress(addr)
 	debugPrint("Listening and serving HTTP on %s\n", address)
 	server := &http.Server{ // #nosec G112
-		Addr:    address,
-		Handler: engine.Handler(),
+		Addr:              address,
+		Handler:           engine.Handler(),
+		ReadHeaderTimeout: engine.getReadHeaderTimeout(),
 	}
 	err = server.ListenAndServe()
-	return
+	return err
 }
 
 // RunTLS attaches the router to a http.Server and starts listening and serving HTTPS (secure) requests.
@@ -561,16 +655,19 @@ func (engine *Engine) RunTLS(addr, certFile, keyFile string) (err error) {
 	defer func() { debugPrintError(err) }()
 
 	if engine.isUnsafeTrustedProxies() {
-		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
-			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
+		debugPrint(
+			"[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
+				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
+		)
 	}
 
 	server := &http.Server{ // #nosec G112
-		Addr:    addr,
-		Handler: engine.Handler(),
+		Addr:              addr,
+		Handler:           engine.Handler(),
+		ReadHeaderTimeout: engine.getReadHeaderTimeout(),
 	}
 	err = server.ListenAndServeTLS(certFile, keyFile)
-	return
+	return err
 }
 
 // RunUnix attaches the router to a http.Server and starts listening and serving HTTP requests
@@ -581,22 +678,25 @@ func (engine *Engine) RunUnix(file string) (err error) {
 	defer func() { debugPrintError(err) }()
 
 	if engine.isUnsafeTrustedProxies() {
-		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
-			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
+		debugPrint(
+			"[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
+				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
+		)
 	}
 
 	listener, err := net.Listen("unix", file)
 	if err != nil {
-		return
+		return err
 	}
 	defer listener.Close()
 	defer os.Remove(file)
 
 	server := &http.Server{ // #nosec G112
-		Handler: engine.Handler(),
+		Handler:           engine.Handler(),
+		ReadHeaderTimeout: engine.getReadHeaderTimeout(),
 	}
 	err = server.Serve(listener)
-	return
+	return err
 }
 
 // RunFd attaches the router to a http.Server and starts listening and serving HTTP requests
@@ -607,19 +707,21 @@ func (engine *Engine) RunFd(fd int) (err error) {
 	defer func() { debugPrintError(err) }()
 
 	if engine.isUnsafeTrustedProxies() {
-		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
-			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
+		debugPrint(
+			"[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
+				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
+		)
 	}
 
 	f := os.NewFile(uintptr(fd), fmt.Sprintf("fd@%d", fd))
 	defer f.Close()
 	listener, err := net.FileListener(f)
 	if err != nil {
-		return
+		return err
 	}
 	defer listener.Close()
 	err = engine.RunListener(listener)
-	return
+	return err
 }
 
 // RunQUIC attaches the router to a http.Server and starts listening and serving QUIC requests.
@@ -630,30 +732,38 @@ func (engine *Engine) RunQUIC(addr, certFile, keyFile string) (err error) {
 	defer func() { debugPrintError(err) }()
 
 	if engine.isUnsafeTrustedProxies() {
-		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
-			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
+		debugPrint(
+			"[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
+				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
+		)
 	}
 
 	err = http3.ListenAndServeQUIC(addr, certFile, keyFile, engine.Handler())
-	return
+	return err
 }
 
 // RunListener attaches the router to a http.Server and starts listening and serving HTTP requests
 // through the specified net.Listener
 func (engine *Engine) RunListener(listener net.Listener) (err error) {
-	debugPrint("Listening and serving HTTP on listener what's bind with address@%s", listener.Addr())
+	debugPrint(
+		"Listening and serving HTTP on listener what's bind with address@%s",
+		listener.Addr(),
+	)
 	defer func() { debugPrintError(err) }()
 
 	if engine.isUnsafeTrustedProxies() {
-		debugPrint("[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
-			"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.")
+		debugPrint(
+			"[WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.\n" +
+				"Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.",
+		)
 	}
 
 	server := &http.Server{ // #nosec G112
-		Handler: engine.Handler(),
+		Handler:           engine.Handler(),
+		ReadHeaderTimeout: engine.getReadHeaderTimeout(),
 	}
 	err = server.Serve(listener)
-	return
+	return err
 }
 
 // ServeHTTP conforms to the http.Handler interface.
@@ -689,7 +799,11 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 	httpMethod := c.Request.Method
 	rPath := c.Request.URL.Path
 	unescape := false
-	if engine.UseRawPath && len(c.Request.URL.RawPath) > 0 {
+
+	if engine.UseEscapedPath {
+		rPath = c.Request.URL.EscapedPath()
+		unescape = engine.UnescapePathValues
+	} else if engine.UseRawPath && len(c.Request.URL.RawPath) > 0 {
 		rPath = c.Request.URL.RawPath
 		unescape = engine.UnescapePathValues
 	}
@@ -700,7 +814,7 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 
 	// Find root of the tree for the given HTTP method
 	t := engine.trees
-	for i, tl := 0, len(t); i < tl; i++ {
+	for i := range t {
 		if t[i].method != httpMethod {
 			continue
 		}
@@ -737,7 +851,12 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 			if tree.method == httpMethod {
 				continue
 			}
-			if value := tree.root.getValue(rPath, nil, c.skippedNodes, unescape); value.handlers != nil {
+			if value := tree.root.getValue(
+				rPath,
+				nil,
+				c.skippedNodes,
+				unescape,
+			); value.handlers != nil {
 				allowed = append(allowed, tree.method)
 			}
 		}
@@ -776,8 +895,8 @@ func redirectTrailingSlash(c *Context) {
 	req := c.Request
 	p := req.URL.Path
 	if prefix := path.Clean(c.Request.Header.Get("X-Forwarded-Prefix")); prefix != "." {
-		prefix = regSafePrefix.ReplaceAllString(prefix, "")
-		prefix = regRemoveRepeatedChar.ReplaceAllString(prefix, "/")
+		prefix = sanitizePathChars(prefix)
+		prefix = removeRepeatedChar(prefix, '/')
 
 		p = prefix + "/" + req.URL.Path
 	}
@@ -786,6 +905,18 @@ func redirectTrailingSlash(c *Context) {
 		req.URL.Path = p[:length-1]
 	}
 	redirectRequest(c)
+}
+
+// sanitizePathChars removes unsafe characters from path strings,
+// keeping only ASCII letters, ASCII numbers, forward slashes, and hyphens.
+func sanitizePathChars(s string) string {
+	return strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '/' ||
+			r == '-' {
+			return r
+		}
+		return -1
+	}, s)
 }
 
 func redirectFixedPath(c *Context, root *node, trailingSlash bool) bool {

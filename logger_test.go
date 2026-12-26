@@ -277,11 +277,76 @@ func TestDefaultLogFormatter(t *testing.T) {
 		isTerm:       false,
 	}
 
-	assert.Equal(t, "[GIN] 2018/12/07 - 09:11:42 | 200 |       5s |     20.20.20.20 | GET      \"/\"\n", defaultLogFormatter(termFalseParam))
-	assert.Equal(t, "[GIN] 2018/12/07 - 09:11:42 | 200 | 2743h29m0s |     20.20.20.20 | GET      \"/\"\n", defaultLogFormatter(termFalseLongDurationParam))
+	assert.Equal(
+		t,
+		"[GIN] 2018/12/07 - 09:11:42 | 200 |       5s |     20.20.20.20 | GET      \"/\"\n",
+		defaultLogFormatter(termFalseParam),
+	)
+	assert.Equal(
+		t,
+		"[GIN] 2018/12/07 - 09:11:42 | 200 | 2743h29m0s |     20.20.20.20 | GET      \"/\"\n",
+		defaultLogFormatter(termFalseLongDurationParam),
+	)
 
-	assert.Equal(t, "[GIN] 2018/12/07 - 09:11:42 |\x1b[97;42m 200 \x1b[0m|\x1b[97;41m       5s \x1b[0m|     20.20.20.20 |\x1b[97;44m GET     \x1b[0m \"/\"\n", defaultLogFormatter(termTrueParam))
-	assert.Equal(t, "[GIN] 2018/12/07 - 09:11:42 |\x1b[97;42m 200 \x1b[0m|\x1b[97;41m 2743h29m0s \x1b[0m|     20.20.20.20 |\x1b[97;44m GET     \x1b[0m \"/\"\n", defaultLogFormatter(termTrueLongDurationParam))
+	assert.Equal(
+		t,
+		"[GIN] 2018/12/07 - 09:11:42 |\x1b[97;42m 200 \x1b[0m|\x1b[97;41m       5s \x1b[0m|     20.20.20.20 |\x1b[97;44m GET     \x1b[0m \"/\"\n",
+		defaultLogFormatter(termTrueParam),
+	)
+	assert.Equal(
+		t,
+		"[GIN] 2018/12/07 - 09:11:42 |\x1b[97;42m 200 \x1b[0m|\x1b[97;41m 2743h29m0s \x1b[0m|     20.20.20.20 |\x1b[97;44m GET     \x1b[0m \"/\"\n",
+		defaultLogFormatter(termTrueLongDurationParam),
+	)
+}
+
+func TestDefaultLogFormatterPadding(t *testing.T) {
+	timeStamp := time.Unix(1544173902, 0).UTC()
+
+	// Padding counts runes ("µs"), long fields are not truncated, and the path is Go-quoted.
+	param := LogFormatterParams{
+		TimeStamp:    timeStamp,
+		StatusCode:   404,
+		Latency:      25 * time.Microsecond,
+		ClientIP:     "::1",
+		Method:       http.MethodOptions,
+		Path:         "/caf\u00e9/\"q\"",
+		ErrorMessage: "Error #01: not found\n",
+	}
+	assert.Equal(
+		t,
+		"[GIN] 2018/12/07 - 09:11:42 | 404 |     25\u00b5s |             ::1 | OPTIONS  \"/caf\u00e9/\\\"q\\\"\"\nError #01: not found\n",
+		defaultLogFormatter(param),
+	)
+
+	param = LogFormatterParams{
+		TimeStamp:  timeStamp,
+		StatusCode: 0,
+		Latency:    1500 * time.Microsecond,
+		ClientIP:   "2001:db8:85a3::8a2e:370:7334",
+		Method:     "PROPFIND",
+		Path:       "/a\tb\x00",
+	}
+	assert.Equal(
+		t,
+		"[GIN] 2018/12/07 - 09:11:42 |   0 |    1.5ms | 2001:db8:85a3::8a2e:370:7334 | PROPFIND  \"/a\\tb\\x00\"\n",
+		defaultLogFormatter(param),
+	)
+}
+
+func BenchmarkDefaultLogFormatter(b *testing.B) {
+	param := LogFormatterParams{
+		TimeStamp:  time.Now(),
+		StatusCode: http.StatusOK,
+		Latency:    1234567 * time.Nanosecond,
+		ClientIP:   "192.168.100.200",
+		Method:     http.MethodGet,
+		Path:       "/api/v1/users/12345",
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = defaultLogFormatter(param)
+	}
 }
 
 func TestColorForMethod(t *testing.T) {
@@ -299,7 +364,12 @@ func TestColorForMethod(t *testing.T) {
 	assert.Equal(t, green, colorForMethod("PATCH"), "patch should be green")
 	assert.Equal(t, magenta, colorForMethod("HEAD"), "head should be magenta")
 	assert.Equal(t, white, colorForMethod("OPTIONS"), "options should be white")
-	assert.Equal(t, reset, colorForMethod("TRACE"), "trace is not defined and should be the reset color")
+	assert.Equal(
+		t,
+		reset,
+		colorForMethod("TRACE"),
+		"trace is not defined and should be the reset color",
+	)
 }
 
 func TestColorForStatus(t *testing.T) {
@@ -318,20 +388,21 @@ func TestColorForStatus(t *testing.T) {
 }
 
 func TestColorForLatency(t *testing.T) {
-	colorForLantency := func(latency time.Duration) string {
+	colorForLatency := func(latency time.Duration) string {
 		p := LogFormatterParams{
 			Latency: latency,
 		}
 		return p.LatencyColor()
 	}
 
-	assert.Equal(t, white, colorForLantency(time.Duration(0)), "0 should be white")
-	assert.Equal(t, white, colorForLantency(time.Millisecond*20), "20ms should be white")
-	assert.Equal(t, green, colorForLantency(time.Millisecond*150), "150ms should be green")
-	assert.Equal(t, cyan, colorForLantency(time.Millisecond*250), "250ms should be cyan")
-	assert.Equal(t, yellow, colorForLantency(time.Millisecond*600), "600ms should be yellow")
-	assert.Equal(t, magenta, colorForLantency(time.Millisecond*1500), "1.5s should be magenta")
-	assert.Equal(t, red, colorForLantency(time.Second*3), "other things should be red")
+	assert.Equal(t, white, colorForLatency(time.Duration(0)), "0 should be white")
+	assert.Equal(t, white, colorForLatency(time.Millisecond*20), "20ms should be white")
+	assert.Equal(t, green, colorForLatency(time.Millisecond*150), "150ms should be green")
+	assert.Equal(t, cyan, colorForLatency(time.Millisecond*250), "250ms should be cyan")
+	assert.Equal(t, blue, colorForLatency(time.Millisecond*400), "400ms should be blue")
+	assert.Equal(t, yellow, colorForLatency(time.Millisecond*600), "600ms should be yellow")
+	assert.Equal(t, magenta, colorForLatency(time.Millisecond*1500), "1.5s should be magenta")
+	assert.Equal(t, red, colorForLatency(time.Second*3), "other things should be red")
 }
 
 func TestResetColor(t *testing.T) {
@@ -376,13 +447,13 @@ func TestErrorLogger(t *testing.T) {
 	router := New()
 	router.Use(ErrorLogger())
 	router.GET("/error", func(c *Context) {
-		c.Error(errors.New("this is an error")) //nolint: errcheck
+		c.Error(errors.New("this is an error"))
 	})
 	router.GET("/abort", func(c *Context) {
-		c.AbortWithError(http.StatusUnauthorized, errors.New("no authorized")) //nolint: errcheck
+		c.AbortWithError(http.StatusUnauthorized, errors.New("no authorized"))
 	})
 	router.GET("/print", func(c *Context) {
-		c.Error(errors.New("this is an error")) //nolint: errcheck
+		c.Error(errors.New("this is an error"))
 		c.String(http.StatusInternalServerError, "hola!")
 	})
 
@@ -470,4 +541,18 @@ func TestForceConsoleColor(t *testing.T) {
 
 	// reset console color mode.
 	consoleColorMode = autoColor
+}
+
+func TestLoggerWithConfigSkipQueryString(t *testing.T) {
+	buffer := new(strings.Builder)
+	router := New()
+	router.Use(LoggerWithConfig(LoggerConfig{
+		Output:          buffer,
+		SkipQueryString: true,
+	}))
+	router.GET("/logged", func(c *Context) { c.Status(http.StatusOK) })
+
+	PerformRequest(router, "GET", "/logged?a=21")
+	assert.Contains(t, buffer.String(), "200")
+	assert.NotContains(t, buffer.String(), "a=21")
 }
