@@ -674,11 +674,12 @@ func (c *Context) GetPostFormMap(key string) (map[string]string, bool) {
 	return getMapFromFormData(c.formCache, key)
 }
 
-// getMapFromFormData return a map which satisfies conditions.
-// It parses from data with bracket notation like "key[subkey]=value" into a map.
+// getMapFromFormData parses bracket notation like "key[subkey]=value".
+// An exact key wins over nested keys. Among nested keys with the same
+// subkey, the lexicographically first full key wins regardless of map order.
 func getMapFromFormData(m map[string][]string, key string) (map[string]string, bool) {
 	d := make(map[string]string)
-	found := false
+	var nested map[string]string
 	keyLen := len(key)
 
 	for k, v := range m {
@@ -690,13 +691,29 @@ func getMapFromFormData(m map[string][]string, key string) (map[string]string, b
 			continue
 		}
 
-		if subKey, _, ok := strings.Cut(k[keyLen+1:], "]"); ok && subKey != "" {
-			found = true
+		subKey, rest, ok := strings.Cut(k[keyLen+1:], "]")
+		if !ok || subKey == "" {
+			continue
+		}
+		if rest == "" {
 			d[subKey] = v[0]
+			continue
+		}
+
+		if nested == nil {
+			nested = make(map[string]string)
+		}
+		if prev, ok := nested[subKey]; !ok || k < prev {
+			nested[subKey] = k
 		}
 	}
 
-	return d, found
+	for subKey, k := range nested {
+		if _, ok := d[subKey]; !ok {
+			d[subKey] = m[k][0]
+		}
+	}
+	return d, len(d) > 0
 }
 
 // FormFile returns the first file for the provided form key.
