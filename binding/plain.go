@@ -52,5 +52,5 @@ func decodePlain(data []byte, obj any) error {
 		return nil
 	}
 
-	return fmt.Errorf("type (%T) unknown type", v)
+	return fmt.Errorf("type (%T) unknown type", obj)
 }
