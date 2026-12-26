@@ -36,7 +36,27 @@ func (r *multipartRequest) TrySet(
 		return setByMultipartFormFile(value, field, files)
 	}
 
+	// A file input submitted without a selected file arrives as a part with an
+	// empty filename, which mime/multipart stores as a form value instead of a
+	// file. Do not turn that value into an empty FileHeader: leave the field
+	// unset, as if the part were missing.
+	if isFileHeaderType(value.Type()) {
+		return false, nil
+	}
+
 	return setByForm(value, field, r.MultipartForm.Value, key, opt)
+}
+
+// isFileHeaderType reports whether t is multipart.FileHeader, a pointer to it,
+// or a slice or array of either.
+func isFileHeaderType(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+		return isFileHeaderType(t.Elem())
+	}
+	return t == reflect.TypeFor[multipart.FileHeader]()
 }
 
 func setByMultipartFormFile(
