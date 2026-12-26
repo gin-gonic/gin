@@ -293,9 +293,7 @@ func setByForm(
 	}
 
 	// A lone empty value, as in "?ids=", counts as missing for slices and arrays with a default.
-	// Pointer fields keep it, because tryToSetValue does not convert their semicolon-separated defaults.
-	useDefault := len(vs) == 0 ||
-		(opt.isDefaultExists && len(vs) == 1 && vs[0] == "" && field.Type.Kind() != reflect.Pointer)
+	useDefault := len(vs) == 0 || (opt.isDefaultExists && len(vs) == 1 && vs[0] == "")
 
 	switch value.Kind() {
 	case reflect.Slice:
