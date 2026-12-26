@@ -741,6 +741,22 @@ func TestBindingFormMultipart(t *testing.T) {
 	assert.Equal(t, "foo", obj.Bar)
 }
 
+func TestBindingFormMultipartWithQuery(t *testing.T) {
+	body := new(bytes.Buffer)
+	mw := multipart.NewWriter(body)
+	require.NoError(t, mw.WriteField("foo", "bar"))
+	require.NoError(t, mw.Close())
+
+	req, err := http.NewRequest(http.MethodPost, "/?foo=getfoo&bar=getbar", body)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+
+	var obj FooBarStruct
+	require.NoError(t, Default(req.Method, MIMEMultipartPOSTForm).Bind(req, &obj))
+	assert.Equal(t, "bar", obj.Foo)    // the body takes precedence over the query
+	assert.Equal(t, "getbar", obj.Bar) // only present in the query
+}
+
 func TestBindingFormMultipartForMap(t *testing.T) {
 	req := createFormMultipartRequestForMap(t)
 	var obj FooStructForMapType

@@ -36,7 +36,12 @@ func (r *multipartRequest) TrySet(
 		return setByMultipartFormFile(value, field, files)
 	}
 
-	return setByForm(value, field, r.MultipartForm.Value, key, opt)
+	form := r.MultipartForm.Value
+	if _, ok := form[key]; !ok {
+		// Not in the body: fall back to the URL query, as the Form binding does.
+		form = r.Form
+	}
+	return setByForm(value, field, form, key, opt)
 }
 
 func setByMultipartFormFile(
