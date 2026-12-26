@@ -1407,6 +1407,19 @@ func escapeQuotes(s string) string {
 	return quoteEscaper.Replace(s)
 }
 
+// attachmentWriter drops the Content-Disposition header from error responses,
+// so that clients do not treat the error message as the attachment.
+type attachmentWriter struct {
+	http.ResponseWriter
+}
+
+func (w attachmentWriter) WriteHeader(code int) {
+	if code >= http.StatusBadRequest {
+		w.Header().Del("Content-Disposition")
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
 // FileAttachment writes the specified file into the body stream in an efficient way
 // On the client side, the file will typically be downloaded with the given filename
 func (c *Context) FileAttachment(filepath, filename string) {
@@ -1417,7 +1430,7 @@ func (c *Context) FileAttachment(filepath, filename string) {
 		c.Writer.Header().
 			Set("Content-Disposition", `attachment; filename*=UTF-8''`+strings.ReplaceAll(url.QueryEscape(filename), "+", "%20"))
 	}
-	http.ServeFile(c.Writer, c.Request, filepath)
+	http.ServeFile(attachmentWriter{c.Writer}, c.Request, filepath)
 }
 
 // SSEvent writes a Server-Sent Event into the body stream.
