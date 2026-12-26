@@ -19,6 +19,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMapFormWithTagStringMapEmptyValues(t *testing.T) {
+	form := map[string][]string{
+		"missing": nil,
+		"empty":   {},
+		"blank":   {""},
+		"multi":   {"first", "last"},
+	}
+	dst := map[string]string{"missing": "keep", "blank": "replace"}
+	require.NoError(t, MapFormWithTag(&dst, form, "form"))
+	assert.Equal(t, map[string]string{"missing": "keep", "blank": "", "multi": "last"}, dst)
+}
+
 func TestMappingBaseTypes(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
