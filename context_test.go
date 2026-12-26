@@ -274,7 +274,11 @@ func TestSaveUploadedFileWithPermissionFailed(t *testing.T) {
 	require.Error(t, c.SaveUploadedFile(f, dst, mode))
 }
 
-func multipartRequestWithFile(t *testing.T, field, filename string, size int) (*http.Request, string) {
+func multipartRequestWithFile(
+	t *testing.T,
+	field, filename string,
+	size int,
+) (*http.Request, string) {
 	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -294,7 +298,11 @@ func multipartTempPath(t *testing.T, fh *multipart.FileHeader) string {
 	require.NoError(t, err)
 	defer f.Close()
 	of, ok := f.(*os.File)
-	require.True(t, ok, "expected on-disk multipart part (*os.File) so temp path is observable; raise MaxMultipartMemory spill threshold if this fails")
+	require.True(
+		t,
+		ok,
+		"expected on-disk multipart part (*os.File) so temp path is observable; raise MaxMultipartMemory spill threshold if this fails",
+	)
 	return of.Name()
 }
 
@@ -305,7 +313,9 @@ func TestServeHTTPCleansMultipartFormAfterWithContext(t *testing.T) {
 	// Named key type required by staticcheck SA1029 (avoid empty anonymous struct keys).
 	type withContextMarker struct{}
 	router.Use(func(c *Context) {
-		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), withContextMarker{}, 1))
+		c.Request = c.Request.WithContext(
+			context.WithValue(c.Request.Context(), withContextMarker{}, 1),
+		)
 		c.Next()
 	})
 
@@ -326,7 +336,12 @@ func TestServeHTTPCleansMultipartFormAfterWithContext(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	require.NotEmpty(t, tmpPath)
 	_, err := os.Stat(tmpPath)
-	assert.True(t, os.IsNotExist(err), "temp file %s must be removed after ServeHTTP when middleware used WithContext", tmpPath)
+	assert.True(
+		t,
+		os.IsNotExist(err),
+		"temp file %s must be removed after ServeHTTP when middleware used WithContext",
+		tmpPath,
+	)
 }
 
 func TestServeHTTPCleansMultipartFormWithoutRequestReplace(t *testing.T) {
