@@ -25,6 +25,7 @@ import (
 
 	"github.com/gin-contrib/sse"
 	"github.com/gin-gonic/gin/binding"
+	"github.com/gin-gonic/gin/internal/querybody"
 	"github.com/gin-gonic/gin/render"
 )
 
@@ -50,8 +51,10 @@ const BodyBytesKey = "_gin-gonic/gin/bodybyteskey"
 // ContextKey is the key that a Context returns itself for.
 const ContextKey = "_gin-gonic/gin/contextkey"
 
+// ContextKeyType is the type of ContextRequestKey.
 type ContextKeyType int
 
+// ContextRequestKey is the key that a Context returns its *http.Request for.
 const ContextRequestKey ContextKeyType = 0
 
 // abortIndex represents a typical value used in abort functions.
@@ -89,7 +92,7 @@ type Context struct {
 	queryCache url.Values
 
 	// formCache caches c.Request.PostForm, which contains the parsed form data from POST, PATCH,
-	// or PUT body parameters.
+	// PUT, or QUERY body parameters.
 	formCache url.Values
 
 	// SameSite allows a server to define a cookie attribute making it impossible for
@@ -132,6 +135,7 @@ func (c *Context) Copy() *Context {
 	cp.index = abortIndex
 	cp.handlers = nil
 	cp.fullPath = c.fullPath
+	cp.sameSite = c.sameSite
 
 	c.mu.RLock()
 	cp.Keys = maps.Clone(c.Keys)
@@ -496,24 +500,20 @@ func (c *Context) Delete(key any) {
 /************ INPUT DATA ************/
 /************************************/
 
-// Param returns the value of the URL param.
-// It is a shortcut for c.Params.ByName(key)
+// Param returns the value of the first path parameter with the given name,
+// or an empty string if no parameter matches. It is a shortcut for c.Params.ByName(key).
 //
-//	router.GET("/user/:id", func(c *gin.Context) {
-//	    // a GET request to /user/john
-//	    id := c.Param("id") // id == "john"
-//	    // a GET request to /user/john/
-//	    id := c.Param("id") // id == "/john/"
-//	})
+// For the route "/user/:id", a request to "/user/john" yields "john" for c.Param("id").
+// For the route "/files/*path", a request to "/files/docs/readme/" yields
+// "/docs/readme/" for c.Param("path").
 func (c *Context) Param(key string) string {
 	return c.Params.ByName(key)
 }
 
-// AddParam adds param to context and
-// replaces path param key with given value for e2e testing purposes
-// Example Route: "/user/:id"
-// AddParam("id", 1)
-// Result: "/user/1"
+// AddParam appends a path parameter to the context for use in tests.
+//
+//	c.AddParam("id", "1")
+//	id := c.Param("id") // id == "1"
 func (c *Context) AddParam(key, value string) {
 	c.Params = append(c.Params, Param{Key: key, Value: value})
 }
@@ -644,7 +644,7 @@ func (c *Context) initFormCache() {
 	if c.formCache == nil {
 		c.formCache = make(url.Values)
 		req := c.Request
-		if err := req.ParseMultipartForm(c.engine.MaxMultipartMemory); err != nil {
+		if err := querybody.ParseMultipartForm(req, c.engine.MaxMultipartMemory); err != nil {
 			if !errors.Is(err, http.ErrNotMultipart) {
 				debugPrint("error on parse multipart form array: %v", err)
 			}
@@ -702,7 +702,7 @@ func getMapFromFormData(m map[string][]string, key string) (map[string]string, b
 // FormFile returns the first file for the provided form key.
 func (c *Context) FormFile(name string) (*multipart.FileHeader, error) {
 	if c.Request.MultipartForm == nil {
-		if err := c.Request.ParseMultipartForm(c.engine.MaxMultipartMemory); err != nil {
+		if err := querybody.ParseMultipartForm(c.Request, c.engine.MaxMultipartMemory); err != nil {
 			return nil, err
 		}
 	}
@@ -716,7 +716,7 @@ func (c *Context) FormFile(name string) (*multipart.FileHeader, error) {
 
 // MultipartForm is the parsed multipart form, including file uploads.
 func (c *Context) MultipartForm() (*multipart.Form, error) {
-	err := c.Request.ParseMultipartForm(c.engine.MaxMultipartMemory)
+	err := querybody.ParseMultipartForm(c.Request, c.engine.MaxMultipartMemory)
 	return c.Request.MultipartForm, err
 }
 
@@ -953,6 +953,9 @@ func (c *Context) ShouldBindBodyWith(obj any, bb binding.BindingBody) (err error
 		}
 	}
 	if body == nil {
+		if c.Request.Body == nil {
+			return errors.New("cannot read nil body")
+		}
 		body, err = io.ReadAll(c.Request.Body)
 		if err != nil {
 			return err
@@ -1011,27 +1014,7 @@ func (c *Context) ClientIP() string {
 		}
 	}
 
-	var (
-		trusted  bool
-		remoteIP net.IP
-	)
-	// If gin is listening a unix socket, always trust it.
-	localAddr, ok := c.Request.Context().Value(http.LocalAddrContextKey).(net.Addr)
-	if ok && strings.HasPrefix(localAddr.Network(), "unix") {
-		trusted = true
-	}
-
-	// Fallback
-	if !trusted {
-		// It also checks if the remoteIP is a trusted proxy or not.
-		// In order to perform this validation, it will see if the IP is contained within at least one of the CIDR blocks
-		// defined by Engine.SetTrustedProxies()
-		remoteIP = net.ParseIP(c.RemoteIP())
-		if remoteIP == nil {
-			return ""
-		}
-		trusted = c.engine.isTrustedProxy(remoteIP)
-	}
+	trusted, remoteIP := c.trustedProxy()
 
 	if trusted && c.engine.ForwardedByClientIP && c.engine.RemoteIPHeaders != nil {
 		for _, headerName := range c.engine.RemoteIPHeaders {
@@ -1042,7 +1025,24 @@ func (c *Context) ClientIP() string {
 			}
 		}
 	}
+	if remoteIP == nil {
+		return ""
+	}
 	return remoteIP.String()
+}
+
+// trustedProxy reports whether forwarded headers may be trusted.
+func (c *Context) trustedProxy() (trusted bool, remoteIP net.IP) {
+	localAddr, ok := c.Request.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if ok && strings.HasPrefix(localAddr.Network(), "unix") {
+		return true, nil
+	}
+	remoteIP = net.ParseIP(c.RemoteIP())
+	if remoteIP == nil {
+		return false, nil
+	}
+	// A Context built without an engine has no trusted proxies.
+	return c.engine != nil && c.engine.isTrustedProxy(remoteIP), remoteIP
 }
 
 // RemoteIP parses the IP from Request.RemoteAddr, normalizes and returns the IP (without the port).
@@ -1070,30 +1070,68 @@ func (c *Context) IsWebsocket() bool {
 }
 
 // Scheme returns the HTTP scheme of the request ("http" or "https").
-// When running behind reverse proxies or load balancers `Request.URL.Scheme` is usually empty.
+// When running behind reverse proxies or load balancers `Request.URL.Scheme` is usually empty;
 // the original scheme is commonly forwarded via headers such as X-Forwarded-Proto.
+// Headers are only trusted from a trusted proxy (Engine.SetTrustedProxies) or a unix socket.
 // Reference:
 // https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-Proto
 func (c *Context) Scheme() string {
 	if c.Request.TLS != nil {
 		return "https"
 	}
-	if scheme := c.requestHeader("X-Forwarded-Proto"); scheme != "" {
+	if trusted, _ := c.trustedProxy(); !trusted {
+		return "http"
+	}
+	// The last value is the one added by the nearest proxy.
+	if values := c.Request.Header.Values("X-Forwarded-Proto"); len(values) > 0 {
+		if scheme := lastScheme(values); scheme != "" {
+			return scheme
+		}
+		return "http"
+	}
+	if scheme := lastScheme(c.Request.Header.Values("X-Forwarded-Protocol")); scheme != "" {
 		return scheme
 	}
-	if scheme := c.requestHeader("X-Forwarded-Protocol"); scheme != "" {
-		return scheme
-	}
-	if ssl := c.requestHeader("X-Forwarded-Ssl"); ssl == "on" {
+	if strings.EqualFold(lastHeaderValue(c.Request.Header.Values("X-Forwarded-Ssl")), "on") {
 		return "https"
 	}
-	if scheme := c.requestHeader("X-Url-Scheme"); scheme != "" {
+	if scheme := lastScheme(c.Request.Header.Values("X-Url-Scheme")); scheme != "" {
 		return scheme
 	}
-	if scheme := c.Request.URL.Scheme; scheme != "" {
+	if scheme := normalizeScheme(c.Request.URL.Scheme); scheme != "" {
 		return scheme
 	}
 	return "http"
+}
+
+func lastScheme(values []string) string {
+	return normalizeScheme(lastHeaderValue(values))
+}
+
+// lastHeaderValue returns the last element of a comma-separated header that
+// may span several lines, which is the one added by the nearest proxy.
+func lastHeaderValue(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	value := values[len(values)-1]
+	if i := strings.LastIndexByte(value, ','); i >= 0 {
+		value = value[i+1:]
+	}
+	return strings.TrimSpace(value)
+}
+
+// normalizeScheme returns "http" or "https", or an empty string for an unknown
+// scheme. Some proxies forward WebSocket handshakes as "ws" or "wss".
+func normalizeScheme(scheme string) string {
+	switch strings.ToLower(scheme) {
+	case "http", "ws":
+		return "http"
+	case "https", "wss":
+		return "https"
+	default:
+		return ""
+	}
 }
 
 func (c *Context) requestHeader(key string) string {
@@ -1377,7 +1415,7 @@ func (c *Context) FileAttachment(filepath, filename string) {
 			Set("Content-Disposition", `attachment; filename="`+escapeQuotes(filename)+`"`)
 	} else {
 		c.Writer.Header().
-			Set("Content-Disposition", `attachment; filename*=UTF-8''`+url.QueryEscape(filename))
+			Set("Content-Disposition", `attachment; filename*=UTF-8''`+strings.ReplaceAll(url.QueryEscape(filename), "+", "%20"))
 	}
 	http.ServeFile(c.Writer, c.Request, filepath)
 }

@@ -5,10 +5,10 @@
 package gin
 
 import (
-	"flag"
 	"io"
 	"os"
 	"sync/atomic"
+	"testing"
 
 	"github.com/gin-gonic/gin/binding"
 )
@@ -55,9 +55,12 @@ func init() {
 }
 
 // SetMode sets gin mode according to input string.
+// An empty string selects TestMode in a binary built by "go test", and DebugMode otherwise.
 func SetMode(value string) {
 	if value == "" {
-		if flag.Lookup("test.v") != nil {
+		// Do not look up the "test.v" flag here: it is not registered yet
+		// when SetMode is called from init.
+		if testing.Testing() {
 			value = TestMode
 		} else {
 			value = DebugMode
