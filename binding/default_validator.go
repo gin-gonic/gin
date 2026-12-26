@@ -32,7 +32,10 @@ func (err SliceValidationError) Error() string {
 			if b.Len() > 0 {
 				b.WriteString("\n")
 			}
-			b.WriteString("[" + strconv.Itoa(i) + "]: " + err[i].Error())
+			b.WriteString("[")
+			b.WriteString(strconv.Itoa(i))
+			b.WriteString("]: ")
+			b.WriteString(err[i].Error())
 		}
 	}
 	return b.String()
@@ -48,7 +51,7 @@ func (v *defaultValidator) ValidateStruct(obj any) error {
 
 	value := reflect.ValueOf(obj)
 	switch value.Kind() {
-	case reflect.Ptr:
+	case reflect.Pointer:
 		if value.Elem().Kind() != reflect.Struct {
 			return v.ValidateStruct(value.Elem().Interface())
 		}
