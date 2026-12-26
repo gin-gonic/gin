@@ -1186,6 +1186,22 @@ func TestLiteralColonWithDirectServeHTTP(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "literal_colon")
 }
 
+func TestLiteralColonWithHandleContext(t *testing.T) {
+	router := New()
+	router.GET(`/projects/:id/jobs\:run`, func(c *Context) {
+		c.String(http.StatusOK, "%s", c.Param("id"))
+	})
+
+	w := httptest.NewRecorder()
+	c := CreateTestContextOnly(w, router)
+	c.Request = httptest.NewRequest(http.MethodGet, "/projects/42/jobs:run", nil)
+	router.HandleContext(c)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "42", w.Body.String())
+	assert.Equal(t, "/projects/:id/jobs:run", c.FullPath())
+}
+
 func TestLiteralColonWithHandler(t *testing.T) {
 	SetMode(TestMode)
 	router := New()
