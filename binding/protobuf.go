@@ -19,6 +19,9 @@ func (protobufBinding) Name() string {
 }
 
 func (b protobufBinding) Bind(req *http.Request, obj any) error {
+	if req == nil || req.Body == nil {
+		return errInvalidRequest
+	}
 	buf, err := io.ReadAll(req.Body)
 	if err != nil {
 		return err

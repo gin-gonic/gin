@@ -1467,3 +1467,21 @@ func TestTreeFindCaseInsensitivePathWildcardParamAndStaticChild(t *testing.T) {
 		t.Errorf("Wrong result for '/prefix/something': %s", string(out))
 	}
 }
+
+func TestTreeWildcardParamMultiByte(t *testing.T) {
+	tree := &node{}
+
+	// Register a path with a wild named parameter segment
+	tree.addRoute("/submit/:info", HandlersChain{func(c *Context) {}})
+
+	// A parameter made of multi-byte UTF-8 runes must be captured whole.
+	path := "/submit/जय"
+	value := tree.getValue(path, &Params{}, &[]skippedNode{}, false)
+
+	if value.handlers == nil {
+		t.Fatalf("no handler found for %q", path)
+	}
+	if got := value.params.ByName("info"); got != "जय" {
+		t.Errorf("param info = %q, want %q", got, "जय")
+	}
+}
