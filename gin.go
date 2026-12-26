@@ -290,6 +290,7 @@ func Default(opts ...OptionFunc) *Engine {
 	return engine.With(opts...)
 }
 
+// Handler returns the engine as an http.Handler, wrapped to serve HTTP/2 without TLS (h2c) when UseH2C is set.
 func (engine *Engine) Handler() http.Handler {
 	if !engine.UseH2C {
 		return engine
@@ -812,7 +813,7 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 
 	// Find root of the tree for the given HTTP method
 	t := engine.trees
-	for i, tl := 0, len(t); i < tl; i++ {
+	for i := range t {
 		if t[i].method != httpMethod {
 			continue
 		}
