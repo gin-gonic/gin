@@ -101,6 +101,26 @@ func TestCountParams(t *testing.T) {
 	if countParams(strings.Repeat("/:param", 256)) != 256 {
 		t.Fail()
 	}
+	// Test overflow protection - should cap at max uint16 (0xFFFF = 65535)
+	// Create a path with more than 65535 params (colons + stars)
+	// Need 65536+ colons to trigger the overflow check
+	overflowPath := strings.Repeat(":", 70000) // 70000 colons
+	if countParams(overflowPath) != 0xFFFF {
+		t.Errorf("countParams overflow protection failed: expected 0xFFFF, got %d", countParams(overflowPath))
+	}
+}
+
+func TestCountSections(t *testing.T) {
+	if countSections("/path/to/resource") != 3 {
+		t.Fail()
+	}
+	// Test overflow protection - should cap at max uint16 (0xFFFF = 65535)
+	// Create a path with more than 65535 slashes
+	// Need 65536+ slashes to trigger the overflow check
+	overflowPath := strings.Repeat("/", 70000) // 70000 slashes
+	if countSections(overflowPath) != 0xFFFF {
+		t.Errorf("countSections overflow protection failed: expected 0xFFFF, got %d", countSections(overflowPath))
+	}
 }
 
 func TestTreeAddAndGet(t *testing.T) {
@@ -1465,5 +1485,107 @@ func TestTreeFindCaseInsensitivePathWildcardParamAndStaticChild(t *testing.T) {
 		t.Error("Route '/prefix/something' not found via param match")
 	} else if string(out) != "/prefix/something" {
 		t.Errorf("Wrong result for '/prefix/something': %s", string(out))
+	}
+}
+
+// TestSecureParameterHandling tests the fixes for path traversal vulnerabilities:
+// PRISMA-2022-0393: Path traversal due to multiple encodings in path parameters
+// PRISMA-2022-0394: Path traversal due to wildcard parameters incorrectly decoding URIs recursively
+func TestSecureParameterHandling(t *testing.T) {
+	tree := &node{}
+
+	routes := [...]string{
+		"/info/:user",
+		"/files/*filepath",
+	}
+	for _, route := range routes {
+		tree.addRoute(route, fakeHandler(route))
+	}
+
+	// Test cases for PRISMA-2022-0393 (path parameters)
+	// These test that double-encoded parameters are not double-decoded
+	unescape := true
+	checkRequests(t, tree, testRequests{
+		// Normal case - single encoding works as expected
+		{"/info/user%2Fprofile", false, "/info/:user", Params{Param{Key: "user", Value: "user/profile"}}},
+
+		// Double encoding - should only decode once
+		{"/info/user%252Fprofile", false, "/info/:user", Params{Param{Key: "user", Value: "user%2Fprofile"}}},
+
+		// Triple encoding - should only decode once
+		{"/info/user%25252Fprofile", false, "/info/:user", Params{Param{Key: "user", Value: "user%252Fprofile"}}},
+
+		// Mixed encoding - should only decode once
+		{"/info/%2Fuser%252Fprofile", false, "/info/:user", Params{Param{Key: "user", Value: "/user%2Fprofile"}}},
+
+		// No encoding - should pass through unchanged
+		{"/info/user", false, "/info/:user", Params{Param{Key: "user", Value: "user"}}},
+	}, unescape)
+
+	// Test cases for PRISMA-2022-0394 (wildcard parameters)
+	// These test that double-encoded wildcards are not double-decoded
+	checkRequests(t, tree, testRequests{
+		// Normal case - single encoding works as expected
+		{"/files/path%2Fto%2Ffile.txt", false, "/files/*filepath", Params{Param{Key: "filepath", Value: "/path/to/file.txt"}}},
+
+		// Double encoding - should only decode once
+		{"/files/path%252Fto%252Ffile.txt", false, "/files/*filepath", Params{Param{Key: "filepath", Value: "/path%2Fto%2Ffile.txt"}}},
+
+		// Triple encoding - should only decode once
+		{"/files/path%25252Fto%25252Ffile.txt", false, "/files/*filepath", Params{Param{Key: "filepath", Value: "/path%252Fto%252Ffile.txt"}}},
+
+		// Mixed encoding - should only decode once
+		{"/files/%2Fpath%252Fto%2Ffile.txt", false, "/files/*filepath", Params{Param{Key: "filepath", Value: "//path%2Fto/file.txt"}}},
+
+		// No encoding - should pass through unchanged
+		{"/files/normal/file.txt", false, "/files/*filepath", Params{Param{Key: "filepath", Value: "/normal/file.txt"}}},
+	}, unescape)
+}
+
+func TestWildcardConflictWithStringsCut(t *testing.T) {
+	// Test the strings.Cut usage in wildcard conflict detection (line 258 in tree.go)
+	tree := &node{}
+
+	// Add a route with a wildcard parameter
+	tree.addRoute("/user/:name", fakeHandler("/user/:name"))
+
+	// Try to add a conflicting route that will trigger the strings.Cut path
+	// This should panic with a wildcard conflict
+	recv := catchPanic(func() {
+		tree.addRoute("/user/:id/profile", fakeHandler("/user/:id/profile"))
+	})
+
+	if recv == nil {
+		t.Error("Expected panic for wildcard conflict, but got none")
+	}
+}
+
+func TestCatchAllConflictWithStringsCut(t *testing.T) {
+	// Test the strings.Cut usage in catch-all conflict detection (line 382 in tree.go)
+	tree := &node{}
+
+	// Add a route with a path segment
+	tree.addRoute("/files/list", fakeHandler("/files/list"))
+
+	// Try to add a catch-all route that conflicts
+	// This should panic with a catch-all conflict
+	recv := catchPanic(func() {
+		tree.addRoute("/files/*filepath", fakeHandler("/files/*filepath"))
+	})
+
+	if recv == nil {
+		t.Error("Expected panic for catch-all conflict, but got none")
+	}
+
+	// Also test with an empty children case to cover line 382 when len(n.children) == 0
+	tree2 := &node{}
+	tree2.addRoute("/docs/", fakeHandler("/docs/"))
+
+	recv2 := catchPanic(func() {
+		tree2.addRoute("/docs/*page", fakeHandler("/docs/*page"))
+	})
+
+	if recv2 == nil {
+		t.Error("Expected panic for catch-all conflict with empty children, but got none")
 	}
 }
