@@ -35,7 +35,7 @@ func decodePlain(data []byte, obj any) error {
 
 	v := reflect.ValueOf(obj)
 
-	for v.Kind() == reflect.Ptr {
+	for v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			return nil
 		}
@@ -47,7 +47,7 @@ func decodePlain(data []byte, obj any) error {
 		return nil
 	}
 
-	if _, ok := v.Interface().([]byte); ok {
+	if _, ok := reflect.TypeAssert[[]byte](v); ok {
 		v.SetBytes(data)
 		return nil
 	}
