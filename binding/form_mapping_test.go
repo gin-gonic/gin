@@ -19,10 +19,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMappingBaseTypes(t *testing.T) {
-	intPtr := func(i int) *int {
-		return &i
+func TestMapFormWithTagStringMapEmptyValues(t *testing.T) {
+	form := map[string][]string{
+		"missing": nil,
+		"empty":   {},
+		"blank":   {""},
+		"multi":   {"first", "last"},
 	}
+	dst := map[string]string{"missing": "keep", "blank": "replace"}
+	require.NoError(t, MapFormWithTag(&dst, form, "form"))
+	assert.Equal(t, map[string]string{"missing": "keep", "blank": "", "multi": "last"}, dst)
+}
+
+func TestMappingBaseTypes(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		value  any
@@ -43,7 +52,7 @@ func TestMappingBaseTypes(t *testing.T) {
 		{"base type", struct{ F float32 }{}, "9.1", float32(9.1)},
 		{"base type", struct{ F float64 }{}, "9.1", float64(9.1)},
 		{"base type", struct{ F string }{}, "test", string("test")},
-		{"base type", struct{ F *int }{}, "9", intPtr(9)},
+		{"base type", struct{ F *int }{}, "9", new(9)},
 
 		// zero values
 		{"zero value", struct{ F int }{}, "", int(0)},
@@ -240,8 +249,16 @@ func TestMappingTimeUnixNano(t *testing.T) {
 
 	// ok
 	tests := []bindTestData{
-		{need: &needFixUnixNanoEmpty{}, got: &needFixUnixNanoEmpty{}, in: formSource{"createTime": []string{"   "}}},
-		{need: &needFixUnixNanoEmpty{}, got: &needFixUnixNanoEmpty{}, in: formSource{"createTime": []string{}}},
+		{
+			need: &needFixUnixNanoEmpty{},
+			got:  &needFixUnixNanoEmpty{},
+			in:   formSource{"createTime": []string{"   "}},
+		},
+		{
+			need: &needFixUnixNanoEmpty{},
+			got:  &needFixUnixNanoEmpty{},
+			in:   formSource{"createTime": []string{}},
+		},
 	}
 
 	for _, v := range tests {
@@ -267,8 +284,16 @@ func TestMappingTimeDuration(t *testing.T) {
 
 	// ok
 	tests := []bindTestData{
-		{need: &needFixDurationEmpty{}, got: &needFixDurationEmpty{}, in: formSource{"duration": []string{"   "}}},
-		{need: &needFixDurationEmpty{}, got: &needFixDurationEmpty{}, in: formSource{"duration": []string{}}},
+		{
+			need: &needFixDurationEmpty{},
+			got:  &needFixDurationEmpty{},
+			in:   formSource{"duration": []string{"   "}},
+		},
+		{
+			need: &needFixDurationEmpty{},
+			got:  &needFixDurationEmpty{},
+			in:   formSource{"duration": []string{}},
+		},
 	}
 
 	for _, v := range tests {
@@ -403,6 +428,14 @@ func TestMappingMultipleDefaultWithCollectionFormat(t *testing.T) {
 		ArrayStringSsv   [2]string `form:",default=1 2" collection_format:"ssv"`
 		ArrayStringTsv   [2]string `form:",default=1\t2" collection_format:"tsv"`
 		ArrayStringPipes [2]string `form:",default=1|2" collection_format:"pipes"`
+		SlicePtr         *[]int    `form:",default=1;2;3"`
+		SlicePtrMulti    *[]int    `form:",default=1;2;3" collection_format:"multi"`
+		SlicePtrCsv      *[]int    `form:",default=1;2;3" collection_format:"csv"`
+		ArrayPtr         *[2]int   `form:",default=1;2"`
+		ArrayPtrMulti    *[2]int   `form:",default=1;2" collection_format:"multi"`
+		ArrayPtrCsv      *[2]int   `form:",default=1;2" collection_format:"csv"`
+		SliceStringPtr   *[]string `form:",default=one;two"`
+		SlicePtrPtr      **[]int   `form:",default=1;2;3"`
 	}
 	err := mappingByPtr(&s, formSource{}, "form")
 	require.NoError(t, err)
@@ -427,6 +460,15 @@ func TestMappingMultipleDefaultWithCollectionFormat(t *testing.T) {
 	assert.Equal(t, [2]string{"1", "2"}, s.ArrayStringSsv)
 	assert.Equal(t, [2]string{"1", "2"}, s.ArrayStringTsv)
 	assert.Equal(t, [2]string{"1", "2"}, s.ArrayStringPipes)
+	assert.Equal(t, &[]int{1, 2, 3}, s.SlicePtr)
+	assert.Equal(t, &[]int{1, 2, 3}, s.SlicePtrMulti)
+	assert.Equal(t, &[]int{1, 2, 3}, s.SlicePtrCsv)
+	assert.Equal(t, &[2]int{1, 2}, s.ArrayPtr)
+	assert.Equal(t, &[2]int{1, 2}, s.ArrayPtrMulti)
+	assert.Equal(t, &[2]int{1, 2}, s.ArrayPtrCsv)
+	assert.Equal(t, &[]string{"one", "two"}, s.SliceStringPtr)
+	slicePtr := &[]int{1, 2, 3}
+	assert.Equal(t, &slicePtr, s.SlicePtrPtr)
 }
 
 func TestMappingStructField(t *testing.T) {
@@ -720,7 +762,11 @@ func TestMappingCustomArrayOfArrayUri(t *testing.T) {
 	var s struct {
 		FileData []objectID `uri:"ids" collection_format:"csv"`
 	}
-	err := mappingByPtr(&s, formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}}, "uri")
+	err := mappingByPtr(
+		&s,
+		formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}},
+		"uri",
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []objectID{id1, id2}, s.FileData)
 }
@@ -732,7 +778,11 @@ func TestMappingCustomArrayOfArrayForm(t *testing.T) {
 	var s struct {
 		FileData []objectID `form:"ids" collection_format:"csv"`
 	}
-	err := mappingByPtr(&s, formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}}, "form")
+	err := mappingByPtr(
+		&s,
+		formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}},
+		"form",
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []objectID{id1, id2}, s.FileData)
 }
@@ -970,7 +1020,11 @@ func TestMappingCustomArrayOfArrayUnmarshalTextUri(t *testing.T) {
 	var s struct {
 		FileData []objectIDUnmarshalText `uri:"ids,parser=encoding.TextUnmarshaler" collection_format:"csv"`
 	}
-	err := mappingByPtr(&s, formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}}, "uri")
+	err := mappingByPtr(
+		&s,
+		formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}},
+		"uri",
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []objectIDUnmarshalText{id1, id2}, s.FileData)
 }
@@ -982,7 +1036,11 @@ func TestMappingCustomArrayOfArrayUnmarshalTextForm(t *testing.T) {
 	var s struct {
 		FileData []objectIDUnmarshalText `form:"ids,parser=encoding.TextUnmarshaler" collection_format:"csv"`
 	}
-	err := mappingByPtr(&s, formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}}, "form")
+	err := mappingByPtr(
+		&s,
+		formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}},
+		"form",
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []objectIDUnmarshalText{id1, id2}, s.FileData)
 }
@@ -1030,8 +1088,16 @@ func TestMappingUsingBindUnmarshalerAndTextUnmarshalerWhenOnlyTextUnmarshalerDef
 	}, "form")
 	require.NoError(t, err)
 
-	assert.EqualValues(t, 11, s.Hex)                  // this is using default int binding, not our custom hex binding. 0x11 should be 17 in decimal
-	assert.EqualValues(t, 0x11, s.HexByUnmarshalText) // correct expected value for normal hex binding
+	assert.EqualValues(
+		t,
+		11,
+		s.Hex,
+	) // this is using default int binding, not our custom hex binding. 0x11 should be 17 in decimal
+	assert.EqualValues(
+		t,
+		0x11,
+		s.HexByUnmarshalText,
+	) // correct expected value for normal hex binding
 }
 
 type customHexUnmarshalParamAndUnmarshalText int
@@ -1143,4 +1209,31 @@ func TestMappingEmptyValues(t *testing.T) {
 		assert.Equal(t, []int{1, 2, 3}, s.SliceMulti)
 		assert.Equal(t, []int{1, 2, 3}, s.SliceCsv)
 	})
+}
+
+type semicolonParamList []string
+
+func (l *semicolonParamList) UnmarshalParam(param string) error {
+	*l = strings.Split(param, ";")
+	return nil
+}
+
+type semicolonTextList []string
+
+func (l *semicolonTextList) UnmarshalText(text []byte) error {
+	*l = strings.Split(string(text), ";")
+	return nil
+}
+
+func TestMappingPointerCustomUnmarshalerKeepsRawDefault(t *testing.T) {
+	var s struct {
+		Param    *semicolonParamList `form:",default=a;b"`
+		ParamCsv *semicolonParamList `form:",default=a;b" collection_format:"csv"`
+		Text     *semicolonTextList  `form:",default=a;b,parser=encoding.TextUnmarshaler"`
+	}
+	require.NoError(t, mappingByPtr(&s, formSource{}, "form"))
+
+	assert.Equal(t, &semicolonParamList{"a", "b"}, s.Param)
+	assert.Equal(t, &semicolonParamList{"a", "b"}, s.ParamCsv)
+	assert.Equal(t, &semicolonTextList{"a", "b"}, s.Text)
 }
