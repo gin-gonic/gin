@@ -19,6 +19,9 @@ func (yamlBinding) Name() string {
 }
 
 func (yamlBinding) Bind(req *http.Request, obj any) error {
+	if req == nil || req.Body == nil {
+		return errInvalidRequest
+	}
 	return decodeYAML(req.Body, obj)
 }
 

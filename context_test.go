@@ -4034,6 +4034,21 @@ func TestCreateTestContextWithRouteParams(t *testing.T) {
 	assert.Equal(t, "hello gin", w.Body.String())
 }
 
+func TestCreateTestContextStatusRequiresFlush(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+
+	// Status() buffers the code but does not flush to the ResponseWriter
+	c.Status(http.StatusCreated)
+	assert.Equal(t, http.StatusCreated, c.Writer.Status())
+	assert.Equal(t, http.StatusOK, w.Code, "status not yet flushed to recorder")
+
+	// After WriteHeaderNow, the recorder observes the status code
+	c.Writer.WriteHeaderNow()
+	assert.Equal(t, http.StatusCreated, w.Code)
+}
+
 type interceptedWriter struct {
 	ResponseWriter
 	b *bytes.Buffer
@@ -4140,8 +4155,7 @@ func TestContextSetCookieData(t *testing.T) {
 	assert.Contains(t, setCookie, "Max-Age=1")
 	assert.Contains(t, setCookie, "HttpOnly")
 	assert.Contains(t, setCookie, "Secure")
-	// SameSite=Lax might be omitted in Go 1.24+ as it's the default
-	// assert.Contains(t, setCookie, "SameSite=Lax")
+	assert.Contains(t, setCookie, "SameSite=Lax")
 
 	// Test that when Path is empty, "/" is automatically set
 	cookie = &http.Cookie{
@@ -4161,8 +4175,7 @@ func TestContextSetCookieData(t *testing.T) {
 	assert.Contains(t, setCookie, "Max-Age=1")
 	assert.Contains(t, setCookie, "HttpOnly")
 	assert.Contains(t, setCookie, "Secure")
-	// SameSite=Lax might be omitted in Go 1.24+ as it's the default
-	// assert.Contains(t, setCookie, "SameSite=Lax")
+	assert.Contains(t, setCookie, "SameSite=Lax")
 
 	// Test additional cookie attributes (Expires)
 	expireTime := time.Now().Add(24 * time.Hour)
@@ -4184,8 +4197,7 @@ func TestContextSetCookieData(t *testing.T) {
 	assert.Contains(t, setCookie, "Domain=localhost")
 	assert.Contains(t, setCookie, "HttpOnly")
 	assert.Contains(t, setCookie, "Secure")
-	// SameSite=Lax might be omitted in Go 1.24+ as it's the default
-	// assert.Contains(t, setCookie, "SameSite=Lax")
+	assert.Contains(t, setCookie, "SameSite=Lax")
 
 	// Test for Partitioned attribute (Go 1.18+)
 	cookie = &http.Cookie{
@@ -4204,8 +4216,7 @@ func TestContextSetCookieData(t *testing.T) {
 	assert.Contains(t, setCookie, "Domain=localhost")
 	assert.Contains(t, setCookie, "HttpOnly")
 	assert.Contains(t, setCookie, "Secure")
-	// SameSite=Lax might be omitted in Go 1.24+ as it's the default
-	// assert.Contains(t, setCookie, "SameSite=Lax")
+	assert.Contains(t, setCookie, "SameSite=Lax")
 	// Not testing for Partitioned attribute as it may not be supported in all Go versions
 
 	// Test that SameSiteStrictMode is explicitly included in the header
@@ -4258,6 +4269,25 @@ func TestContextSetCookieData(t *testing.T) {
 		c.SetCookieData(cookie)
 		setCookie := c.Writer.Header().Get("Set-Cookie")
 		assert.Contains(t, setCookie, "SameSite=Strict")
+	})
+
+	// Test that a cookie without SameSite inherits from context's sameSite
+	t.Run("unset SameSite inherits context sameSite", func(t *testing.T) {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.SetSameSite(http.SameSiteStrictMode)
+		cookie := &http.Cookie{
+			Name:     "user",
+			Value:    "gin",
+			Path:     "/",
+			Domain:   "localhost",
+			Secure:   true,
+			HttpOnly: true,
+		}
+		original := *cookie
+		c.SetCookieData(cookie)
+		setCookie := c.Writer.Header().Get("Set-Cookie")
+		assert.Contains(t, setCookie, "SameSite=Strict")
+		assert.Equal(t, original, *cookie)
 	})
 }
 
@@ -4475,4 +4505,61 @@ func BenchmarkGetMapFromFormData(b *testing.B) {
 			}
 		})
 	}
+}
+
+func TestWildcardParamUnicodeConcurrency(t *testing.T) {
+	router := New()
+
+	var mu sync.Mutex
+	var errs []string
+
+	router.GET("/user/:name", func(c *Context) {
+		name := c.Param("name")
+		if name == "" {
+			mu.Lock()
+			errs = append(errs, "name param is empty")
+			mu.Unlock()
+		}
+	})
+
+	router.GET("/files/*filepath", func(c *Context) {
+		filepath := c.Param("filepath")
+		if filepath == "" {
+			mu.Lock()
+			errs = append(errs, "filepath param is empty")
+			mu.Unlock()
+		}
+	})
+
+	var wg sync.WaitGroup
+	paths := []string{
+		"/user/जयेश",
+		"/files/🎉/photo.png",
+		"/user/こんにちは",
+	}
+
+	for range 20 {
+		wg.Go(func() {
+			for _, p := range paths {
+				req, err := http.NewRequest(http.MethodGet, p, nil)
+				if err != nil {
+					mu.Lock()
+					errs = append(errs, "failed to create request: "+err.Error())
+					mu.Unlock()
+					continue
+				}
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
+
+				if w.Code != http.StatusOK {
+					mu.Lock()
+					errs = append(errs, "status code is not 200")
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	wg.Wait()
+
+	assert.Empty(t, errs)
 }
