@@ -1264,3 +1264,11 @@ func TestRouterQueryMethod(t *testing.T) {
 	router.ServeHTTP(w2, req2)
 	assert.Equal(t, http.StatusNotFound, w2.Code)
 }
+
+func TestPrepareTrustedCIDRsIPv4MappedCIDR(t *testing.T) {
+	r := New()
+
+	require.NoError(t, r.SetTrustedProxies([]string{"::ffff:10.0.0.0/104"}))
+	assert.True(t, r.isTrustedProxy(netip.MustParseAddr("10.1.2.3")))
+	assert.False(t, r.isTrustedProxy(netip.MustParseAddr("11.0.0.1")))
+}

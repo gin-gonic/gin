@@ -4460,3 +4460,18 @@ func TestWildcardParamUnicodeConcurrency(t *testing.T) {
 
 	assert.Empty(t, errs)
 }
+
+func TestContextClientIPRemoteAddrBranches(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	require.NoError(t, c.engine.SetTrustedProxies(nil))
+
+	c.Request.RemoteAddr = ""
+	assert.Empty(t, c.ClientIP())
+
+	c.Request.RemoteAddr = "abc:80"
+	assert.Empty(t, c.ClientIP())
+
+	c.Request.RemoteAddr = "[2001:db8::1]:80"
+	assert.Equal(t, "2001:db8::1", c.ClientIP())
+}
