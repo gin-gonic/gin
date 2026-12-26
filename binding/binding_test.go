@@ -422,6 +422,17 @@ func TestBindingFormForType(t *testing.T) {
 		"", "", "StructPointer")
 }
 
+func TestPlainBindingRejectsNonPointer(t *testing.T) {
+	t.Run("string", func(t *testing.T) {
+		req := requestWithBody(http.MethodPost, "/", "hello")
+		require.ErrorContains(t, Plain.Bind(req, ""), "pointer")
+	})
+
+	t.Run("byte slice", func(t *testing.T) {
+		require.ErrorContains(t, Plain.BindBody([]byte("hello"), []byte{}), "pointer")
+	})
+}
+
 func TestBindingFormStringMap(t *testing.T) {
 	testBodyBindingStringMap(t, Form,
 		"/", "",
