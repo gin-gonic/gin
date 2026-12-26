@@ -687,6 +687,42 @@ func TestBindingDefaultValueFormPost(t *testing.T) {
 	assert.Equal(t, "hello", obj.Bar)
 }
 
+func TestBindingFormQueryMethod(t *testing.T) {
+	// MethodQuery is declared in the gin package, which binding cannot import.
+	for _, b := range []Binding{Default("QUERY", MIMEPOSTForm), FormPost} {
+		req, err := http.NewRequest("QUERY", "/?bar=getbar", strings.NewReader("foo=bar&bar=foo"))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", MIMEPOSTForm)
+
+		var obj FooBarStruct
+		require.NoError(t, b.Bind(req, &obj), b.Name())
+		assert.Equal(t, "bar", obj.Foo, b.Name())
+		assert.Equal(t, "foo", obj.Bar, b.Name())
+		assert.Equal(t, "QUERY", req.Method)
+	}
+}
+
+func TestBindingFormQueryMethodInvalidBody(t *testing.T) {
+	for _, b := range []Binding{Form, FormPost} {
+		req, err := http.NewRequest("QUERY", "/", strings.NewReader("foo=%zz"))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", MIMEPOSTForm)
+
+		var obj FooBarStruct
+		require.ErrorContains(t, b.Bind(req, &obj), "invalid URL escape", b.Name())
+	}
+}
+
+func TestBindingFormQueryMethodWithoutBody(t *testing.T) {
+	req, err := http.NewRequest("QUERY", "/?foo=bar&bar=foo", nil)
+	require.NoError(t, err)
+
+	var obj FooBarStruct
+	require.NoError(t, Form.Bind(req, &obj))
+	assert.Equal(t, "bar", obj.Foo)
+	assert.Equal(t, "foo", obj.Bar)
+}
+
 func TestBindingFormPostForMap(t *testing.T) {
 	req := createFormPostRequestForMap(t)
 	var obj FooStructForMapType
