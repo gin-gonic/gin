@@ -176,7 +176,7 @@ var logBufPool = sync.Pool{
 // parsing a layout string.
 func appendLogTimestamp(buf []byte, t time.Time) []byte {
 	year, month, day := t.Date()
-	hour, min, sec := t.Clock()
+	hour, minute, sec := t.Clock()
 	var tmp [21]byte
 	// Year (4 digits)
 	y := year
@@ -199,8 +199,8 @@ func appendLogTimestamp(buf []byte, t time.Time) []byte {
 	tmp[13] = byte('0' + hour/10)
 	tmp[14] = byte('0' + hour%10)
 	tmp[15] = ':'
-	tmp[16] = byte('0' + min/10)
-	tmp[17] = byte('0' + min%10)
+	tmp[16] = byte('0' + minute/10)
+	tmp[17] = byte('0' + minute%10)
 	tmp[18] = ':'
 	tmp[19] = byte('0' + sec/10)
 	tmp[20] = byte('0' + sec%10)
