@@ -9,9 +9,9 @@ import (
 	"html/template"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,49 +44,9 @@ var (
 
 var defaultPlatform string
 
-var defaultTrustedCIDRs = []*net.IPNet{
-	{ // 0.0.0.0/0 (IPv4)
-		IP:   net.IP{0x0, 0x0, 0x0, 0x0},
-		Mask: net.IPMask{0x0, 0x0, 0x0, 0x0},
-	},
-	{ // ::/0 (IPv6)
-		IP: net.IP{
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-		},
-		Mask: net.IPMask{
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-			0x0,
-		},
-	},
+var defaultTrustedCIDRs = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/0"),
+	netip.MustParsePrefix("::/0"),
 }
 
 // HandlerFunc defines the handler used by gin middleware as return value.
@@ -234,7 +194,7 @@ type Engine struct {
 	maxParams        uint16
 	maxSections      uint16
 	trustedProxies   []string
-	trustedCIDRs     []*net.IPNet
+	trustedCIDRs     []netip.Prefix
 }
 
 var _ IRouter = (*Engine)(nil)
@@ -261,7 +221,7 @@ func New(opts ...OptionFunc) *Engine {
 		RedirectFixedPath:      false,
 		HandleMethodNotAllowed: false,
 		ForwardedByClientIP:    true,
-		RemoteIPHeaders:        []string{"X-Forwarded-For", "X-Real-IP"},
+		RemoteIPHeaders:        []string{"X-Forwarded-For", "X-Real-Ip"},
 		TrustedPlatform:        defaultPlatform,
 		UseRawPath:             false,
 		UseEscapedPath:         false,
@@ -497,32 +457,31 @@ func iterate(path, method string, routes RoutesInfo, root *node) RoutesInfo {
 	return routes
 }
 
-func (engine *Engine) prepareTrustedCIDRs() ([]*net.IPNet, error) {
+func (engine *Engine) prepareTrustedCIDRs() ([]netip.Prefix, error) {
 	if engine.trustedProxies == nil {
 		return nil, nil
 	}
 
-	cidr := make([]*net.IPNet, 0, len(engine.trustedProxies))
+	cidr := make([]netip.Prefix, 0, len(engine.trustedProxies))
 	for _, trustedProxy := range engine.trustedProxies {
 		if !strings.Contains(trustedProxy, "/") {
-			ip := parseIP(trustedProxy)
-			if ip == nil {
+			addr, err := netip.ParseAddr(trustedProxy)
+			if err != nil {
 				return cidr, &net.ParseError{Type: "IP address", Text: trustedProxy}
 			}
-
-			switch len(ip) {
-			case net.IPv4len:
-				// use ip.String() so that "::ffff:a.b.c.d" does not become an IPv6 /32
-				trustedProxy = ip.String() + "/32"
-			case net.IPv6len:
-				trustedProxy += "/128"
-			}
+			// unmap so that "::ffff:a.b.c.d" becomes an IPv4 /32 instead of an IPv6 /128
+			addr = addr.Unmap()
+			cidr = append(cidr, netip.PrefixFrom(addr, addr.BitLen()))
+			continue
 		}
-		_, cidrNet, err := net.ParseCIDR(trustedProxy)
+		prefix, err := netip.ParsePrefix(trustedProxy)
 		if err != nil {
 			return cidr, err
 		}
-		cidr = append(cidr, cidrNet)
+		if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
+		cidr = append(cidr, prefix.Masked())
 	}
 	return cidr, nil
 }
@@ -541,7 +500,7 @@ func (engine *Engine) SetTrustedProxies(trustedProxies []string) error {
 
 // isUnsafeTrustedProxies checks if Engine.trustedCIDRs contains all IPs, it's not safe if it has (returns true)
 func (engine *Engine) isUnsafeTrustedProxies() bool {
-	return engine.isTrustedProxy(net.ParseIP("0.0.0.0")) || engine.isTrustedProxy(net.ParseIP("::"))
+	return engine.isTrustedProxy(netip.IPv4Unspecified()) || engine.isTrustedProxy(netip.IPv6Unspecified())
 }
 
 // parseTrustedProxies parse Engine.trustedProxies to Engine.trustedCIDRs
@@ -552,10 +511,11 @@ func (engine *Engine) parseTrustedProxies() error {
 }
 
 // isTrustedProxy will check whether the IP address is included in the trusted list according to Engine.trustedCIDRs
-func (engine *Engine) isTrustedProxy(ip net.IP) bool {
-	if engine.trustedCIDRs == nil {
+func (engine *Engine) isTrustedProxy(ip netip.Addr) bool {
+	if engine.trustedCIDRs == nil || !ip.IsValid() {
 		return false
 	}
+	ip = ip.Unmap()
 	for _, cidr := range engine.trustedCIDRs {
 		if cidr.Contains(ip) {
 			return true
@@ -569,17 +529,25 @@ func (engine *Engine) validateHeader(header string) (clientIP string, valid bool
 	if header == "" {
 		return "", false
 	}
-	items := strings.Split(header, ",")
-	for i, item := range slices.Backward(items) {
+	rest := header
+	for {
+		idx := strings.LastIndexByte(rest, ',')
+		var item string
+		if idx >= 0 {
+			item = rest[idx+1:]
+			rest = rest[:idx]
+		} else {
+			item = rest
+		}
 		ipStr := strings.TrimSpace(item)
-		ip := net.ParseIP(ipStr)
-		if ip == nil {
+		ip, err := netip.ParseAddr(ipStr)
+		if err != nil {
 			break
 		}
 
 		// X-Forwarded-For is appended by proxy
 		// Check IPs in reverse order and stop when find untrusted proxy
-		if (i == 0) || (!engine.isTrustedProxy(ip)) {
+		if idx < 0 || !engine.isTrustedProxy(ip) {
 			return ipStr, true
 		}
 	}
@@ -604,20 +572,6 @@ func (engine *Engine) updateRouteTrees() {
 	for _, tree := range engine.trees {
 		updateRouteTree(tree.root)
 	}
-}
-
-// parseIP parse a string representation of an IP and returns a net.IP with the
-// minimum byte representation or nil if input is invalid.
-func parseIP(ip string) net.IP {
-	parsedIP := net.ParseIP(ip)
-
-	if ipv4 := parsedIP.To4(); ipv4 != nil {
-		// return ip in a 4-byte representation
-		return ipv4
-	}
-
-	// return ip in a 16-byte representation or nil
-	return parsedIP
 }
 
 // Run attaches the router to a http.Server and starts listening and serving HTTP requests.
