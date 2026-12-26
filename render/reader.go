@@ -23,13 +23,13 @@ func (r Reader) Render(w http.ResponseWriter) (err error) {
 	r.WriteContentType(w)
 	if r.ContentLength >= 0 {
 		if r.Headers == nil {
-			r.Headers = map[string]string{}
+			r.Headers = map[string]string{} //nolint:revive // intentional: local copy consumed by writeHeaders below
 		}
 		r.Headers["Content-Length"] = strconv.FormatInt(r.ContentLength, 10)
 	}
 	r.writeHeaders(w)
 	_, err = io.Copy(w, r.Reader)
-	return
+	return err
 }
 
 // WriteContentType (Reader) writes custom ContentType.
