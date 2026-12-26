@@ -500,7 +500,8 @@ func (engine *Engine) SetTrustedProxies(trustedProxies []string) error {
 
 // isUnsafeTrustedProxies checks if Engine.trustedCIDRs contains all IPs, it's not safe if it has (returns true)
 func (engine *Engine) isUnsafeTrustedProxies() bool {
-	return engine.isTrustedProxy(netip.IPv4Unspecified()) || engine.isTrustedProxy(netip.IPv6Unspecified())
+	return engine.isTrustedProxy(netip.IPv4Unspecified()) ||
+		engine.isTrustedProxy(netip.IPv6Unspecified())
 }
 
 // parseTrustedProxies parse Engine.trustedProxies to Engine.trustedCIDRs

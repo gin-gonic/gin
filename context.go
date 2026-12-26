@@ -1017,7 +1017,8 @@ func (c *Context) ClientIP() string {
 
 	trusted, remoteIP, remoteIPStr := c.trustedProxy()
 
-	if trusted && c.engine.ForwardedByClientIP && len(c.Request.Header) > 0 && c.engine.RemoteIPHeaders != nil {
+	if trusted && c.engine.ForwardedByClientIP && len(c.Request.Header) > 0 &&
+		c.engine.RemoteIPHeaders != nil {
 		for _, headerName := range c.engine.RemoteIPHeaders {
 			values := c.Request.Header.Values(headerName)
 			if len(values) == 0 {
