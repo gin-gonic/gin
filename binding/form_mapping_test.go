@@ -20,9 +20,6 @@ import (
 )
 
 func TestMappingBaseTypes(t *testing.T) {
-	intPtr := func(i int) *int {
-		return &i
-	}
 	for _, tt := range []struct {
 		name   string
 		value  any
@@ -43,7 +40,7 @@ func TestMappingBaseTypes(t *testing.T) {
 		{"base type", struct{ F float32 }{}, "9.1", float32(9.1)},
 		{"base type", struct{ F float64 }{}, "9.1", float64(9.1)},
 		{"base type", struct{ F string }{}, "test", string("test")},
-		{"base type", struct{ F *int }{}, "9", intPtr(9)},
+		{"base type", struct{ F *int }{}, "9", new(9)},
 
 		// zero values
 		{"zero value", struct{ F int }{}, "", int(0)},
@@ -240,8 +237,16 @@ func TestMappingTimeUnixNano(t *testing.T) {
 
 	// ok
 	tests := []bindTestData{
-		{need: &needFixUnixNanoEmpty{}, got: &needFixUnixNanoEmpty{}, in: formSource{"createTime": []string{"   "}}},
-		{need: &needFixUnixNanoEmpty{}, got: &needFixUnixNanoEmpty{}, in: formSource{"createTime": []string{}}},
+		{
+			need: &needFixUnixNanoEmpty{},
+			got:  &needFixUnixNanoEmpty{},
+			in:   formSource{"createTime": []string{"   "}},
+		},
+		{
+			need: &needFixUnixNanoEmpty{},
+			got:  &needFixUnixNanoEmpty{},
+			in:   formSource{"createTime": []string{}},
+		},
 	}
 
 	for _, v := range tests {
@@ -267,8 +272,16 @@ func TestMappingTimeDuration(t *testing.T) {
 
 	// ok
 	tests := []bindTestData{
-		{need: &needFixDurationEmpty{}, got: &needFixDurationEmpty{}, in: formSource{"duration": []string{"   "}}},
-		{need: &needFixDurationEmpty{}, got: &needFixDurationEmpty{}, in: formSource{"duration": []string{}}},
+		{
+			need: &needFixDurationEmpty{},
+			got:  &needFixDurationEmpty{},
+			in:   formSource{"duration": []string{"   "}},
+		},
+		{
+			need: &needFixDurationEmpty{},
+			got:  &needFixDurationEmpty{},
+			in:   formSource{"duration": []string{}},
+		},
 	}
 
 	for _, v := range tests {
@@ -737,7 +750,11 @@ func TestMappingCustomArrayOfArrayUri(t *testing.T) {
 	var s struct {
 		FileData []objectID `uri:"ids" collection_format:"csv"`
 	}
-	err := mappingByPtr(&s, formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}}, "uri")
+	err := mappingByPtr(
+		&s,
+		formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}},
+		"uri",
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []objectID{id1, id2}, s.FileData)
 }
@@ -749,7 +766,11 @@ func TestMappingCustomArrayOfArrayForm(t *testing.T) {
 	var s struct {
 		FileData []objectID `form:"ids" collection_format:"csv"`
 	}
-	err := mappingByPtr(&s, formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}}, "form")
+	err := mappingByPtr(
+		&s,
+		formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}},
+		"form",
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []objectID{id1, id2}, s.FileData)
 }
@@ -987,7 +1008,11 @@ func TestMappingCustomArrayOfArrayUnmarshalTextUri(t *testing.T) {
 	var s struct {
 		FileData []objectIDUnmarshalText `uri:"ids,parser=encoding.TextUnmarshaler" collection_format:"csv"`
 	}
-	err := mappingByPtr(&s, formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}}, "uri")
+	err := mappingByPtr(
+		&s,
+		formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}},
+		"uri",
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []objectIDUnmarshalText{id1, id2}, s.FileData)
 }
@@ -999,7 +1024,11 @@ func TestMappingCustomArrayOfArrayUnmarshalTextForm(t *testing.T) {
 	var s struct {
 		FileData []objectIDUnmarshalText `form:"ids,parser=encoding.TextUnmarshaler" collection_format:"csv"`
 	}
-	err := mappingByPtr(&s, formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}}, "form")
+	err := mappingByPtr(
+		&s,
+		formSource{"ids": {`664a062ac74a8ad104e0e80e,664a062ac74a8ad104e0e80f`}},
+		"form",
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []objectIDUnmarshalText{id1, id2}, s.FileData)
 }
@@ -1047,8 +1076,16 @@ func TestMappingUsingBindUnmarshalerAndTextUnmarshalerWhenOnlyTextUnmarshalerDef
 	}, "form")
 	require.NoError(t, err)
 
-	assert.EqualValues(t, 11, s.Hex)                  // this is using default int binding, not our custom hex binding. 0x11 should be 17 in decimal
-	assert.EqualValues(t, 0x11, s.HexByUnmarshalText) // correct expected value for normal hex binding
+	assert.EqualValues(
+		t,
+		11,
+		s.Hex,
+	) // this is using default int binding, not our custom hex binding. 0x11 should be 17 in decimal
+	assert.EqualValues(
+		t,
+		0x11,
+		s.HexByUnmarshalText,
+	) // correct expected value for normal hex binding
 }
 
 type customHexUnmarshalParamAndUnmarshalText int
