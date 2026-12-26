@@ -5,6 +5,7 @@
 - [Build Tags](#build-tags)
   - [Build with json replacement](#build-with-json-replacement)
   - [Build without MsgPack rendering feature](#build-without-msgpack-rendering-feature)
+  - [Build without the validateFn rule](#build-without-the-validatefn-rule)
 - [Routing](#routing)
   - [Using GET, POST, PUT, PATCH, DELETE and OPTIONS](#using-get-post-put-patch-delete-and-options)
   - [Using the QUERY method](#using-the-query-method)
@@ -109,7 +110,23 @@ Gin enables `MsgPack` rendering feature by default. But you can disable this fea
 go build -tags=nomsgpack .
 ```
 
-This is useful to reduce the binary size of executable files. See the [detail information](https://github.com/gin-gonic/gin/pull/1852).
+This is useful to reduce the binary size of executable files. See the [detailed information](https://github.com/gin-gonic/gin/pull/1852).
+
+### Build without the `validateFn` rule
+
+Gin validates requests with [validator](https://github.com/go-playground/validator). Its `validateFn` rule calls a method by a name that is only known at run time, so Go keeps every exported method in your binary, even the ones nothing uses. If you don't use this rule, you can leave it out with the `validator_novalidatefn` build tag.
+
+```sh
+go build -tags=validator_novalidatefn .
+```
+
+This makes a small app that calls `ShouldBindJSON` more than a quarter smaller. Together with `nomsgpack` it is less than half the size:
+
+```sh
+go build -tags=validator_novalidatefn,nomsgpack .
+```
+
+With this tag, a `binding:"validateFn"` rule panics when it runs. All the other rules work as before. See the [detail information](https://github.com/go-playground/validator/pull/1542).
 
 ## Routing
 
@@ -167,9 +184,9 @@ Use the `gin.MethodQuery` constant wherever an HTTP method name is expected, for
 req := httptest.NewRequest(gin.MethodQuery, "/search", body)
 ```
 
-Two things to keep in mind:
+Keep in mind:
 
-- `router.Any` does not register `QUERY`, so existing catch-all routes keep matching exactly the methods they matched before. Use `router.QUERY` or `router.Match([]string{gin.MethodQuery, http.MethodPost}, ...)` when you want it.
+- `router.Any` also registers `QUERY` alongside standard HTTP methods. Handlers registered with `Any` should respect QUERY's safe and idempotent semantics when processing that method.
 - `QUERY` is not part of the `gin.IRoutes` interface. `*gin.Engine` and `*gin.RouterGroup` expose it directly; if you only hold an `IRoutes` value, assert to `gin.IQueryRoutes` first.
 
 ```go
@@ -316,7 +333,7 @@ ids: map[b:hello a:1234]; names: map[second:tianou first:thinkerou]
 
 #### Single file
 
-References issue [#774](https://github.com/gin-gonic/gin/issues/774) and detail [example code](https://github.com/gin-gonic/examples/tree/master/upload-file/single).
+References issue [#774](https://github.com/gin-gonic/gin/issues/774) and the [example code](https://github.com/gin-gonic/examples/tree/master/upload-file/single).
 
 `file.Filename` **SHOULD NOT** be trusted. See [`Content-Disposition` on MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Disposition#Directives) and [#1693](https://github.com/gin-gonic/gin/issues/1693)
 
@@ -1035,7 +1052,7 @@ See the [struct-lvl-validation example](https://github.com/gin-gonic/examples/tr
 
 ### Only Bind Query String
 
-`ShouldBindQuery` function only binds the query params and not the post data. See the [detail information](https://github.com/gin-gonic/gin/issues/742#issuecomment-315953017).
+`ShouldBindQuery` function only binds the query params and not the post data. See the [detailed information](https://github.com/gin-gonic/gin/issues/742#issuecomment-315953017).
 
 ```go
 package main
@@ -1072,7 +1089,7 @@ func startPage(c *gin.Context) {
 
 ### Bind Query String or Post Data
 
-See the [detail information](https://github.com/gin-gonic/gin/issues/742#issuecomment-264681292).
+See the [detailed information](https://github.com/gin-gonic/gin/issues/742#issuecomment-264681292).
 
 ```go
 package main
@@ -1163,7 +1180,7 @@ func main() {
 
 ```sh
 curl -X POST http://localhost:8080/person
-{"Name":"William","Age":10,"Friends":["Will","Bill"],"Colors":["red","blue"],"LapTimes":[1,2,3]}
+{"Name":"William","Age":10,"Friends":["Will","Bill"],"Addresses":["foo","bar"],"LapTimes":[1,2,3]}
 ```
 
 NOTE: For default [collection values](#collection-format-for-arrays), the following rules apply:
@@ -1228,7 +1245,7 @@ curl -X GET "localhost:8085/testing?name=appleboy&addresses=foo,bar&birthday=199
 
 ### Bind Uri
 
-See the [detail information](https://github.com/gin-gonic/gin/issues/846).
+See the [detailed information](https://github.com/gin-gonic/gin/issues/846).
 
 ```go
 package main
@@ -1416,7 +1433,7 @@ func main() {
 
 ### Bind HTML checkboxes
 
-See the [detail information](https://github.com/gin-gonic/gin/issues/129#issuecomment-124260092)
+See the [detailed information](https://github.com/gin-gonic/gin/issues/129#issuecomment-124260092)
 
 main.go
 
@@ -1619,7 +1636,7 @@ func SomeHandler(c *gin.Context) {
   objA := formA{}
   objB := formB{}
   // This reads c.Request.Body and stores the result into the context.
-  if errA := c.ShouldBindBodyWith(&objA, binding.Form); errA == nil {
+  if errA := c.ShouldBindBodyWith(&objA, binding.JSON); errA == nil {
     c.String(http.StatusOK, `the body should be formA`)
   // At this time, it reuses body stored in the context.
   } else if errB := c.ShouldBindBodyWith(&objB, binding.JSON); errB == nil {
@@ -1758,7 +1775,7 @@ func main() {
 
 #### SecureJSON
 
-Using SecureJSON to prevent json hijacking. Default prepends `"while(1),"` to response body if the given struct is array values.
+Using SecureJSON to prevent json hijacking. Default prepends `"while(1);"` to response body if the given struct is array values.
 
 ```go
 func main() {
@@ -1793,7 +1810,7 @@ func main() {
     }
 
     //callback is x
-    // Will output  :   x({\"foo\":\"bar\"})
+    // Will output  :   x({"foo":"bar"});
     c.JSONP(http.StatusOK, data)
   })
 
@@ -2122,7 +2139,7 @@ func main() {
 }
 ```
 
-See a complete example in the `https://github.com/gin-gonic/examples/tree/master/assets-in-binary/example02` directory.
+See a complete example in the [`assets-in-binary`](https://github.com/gin-gonic/examples/tree/master/assets-in-binary) directory.
 
 ## Server Configuration
 
@@ -2451,7 +2468,7 @@ func main() {
 
 ### http2 server push
 
-http.Pusher is supported only **go1.8+**. See the [golang blog](https://go.dev/blog/h2push) for detail information.
+http.Pusher is supported only **go1.8+**. See the [golang blog](https://go.dev/blog/h2push) for detailed information.
 
 ```go
 package main
@@ -2586,14 +2603,16 @@ specify one of these headers.
 
 Use function `SetTrustedProxies()` on your `gin.Engine` to specify network addresses
 or network CIDRs from where clients which their request headers related to client
-IP can be trusted. They can be IPv4 addresses, IPv4 CIDRs, IPv6 addresses or
-IPv6 CIDRs.
+IP or the request scheme (`Context.Scheme()`) can be trusted. They can be IPv4
+addresses, IPv4 CIDRs, IPv6 addresses or IPv6 CIDRs.
 
 **Attention:** Gin trusts all proxies by default if you don't specify a trusted
 proxy using the function above, **this is NOT safe**. At the same time, if you don't
 use any proxy, you can disable this feature by using `Engine.SetTrustedProxies(nil)`,
-then `Context.ClientIP()` will return the remote address directly to avoid some
-unnecessary computation.
+then `Context.ClientIP()` will return the remote address directly and
+`Context.Scheme()` will ignore forwarded scheme headers. Trusted proxies must
+overwrite `X-Forwarded-Proto` and remove the legacy `X-Forwarded-Protocol`,
+`X-Forwarded-Ssl` and `X-Url-Scheme` headers.
 
 ```go
 import (
@@ -2619,6 +2638,7 @@ func main() {
 
 **Notice:** If you are using a CDN service, you can set the `Engine.TrustedPlatform`
 to skip TrustedProxies check, it has a higher priority than TrustedProxies.
+`TrustedPlatform` applies to `Context.ClientIP()` only.
 Look at the example below:
 
 ```go
