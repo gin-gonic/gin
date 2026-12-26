@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin/codec/json"
@@ -48,16 +49,14 @@ var emptyField = reflect.StructField{}
 func mapFormByTag(ptr any, form map[string][]string, tag string) error {
 	// Check if ptr is a map
 	ptrVal := reflect.ValueOf(ptr)
-	var pointed any
 	if ptrVal.Kind() == reflect.Pointer {
 		ptrVal = ptrVal.Elem()
-		pointed = ptrVal.Interface()
-	}
-	if ptrVal.Kind() == reflect.Map &&
-		ptrVal.Type().Key().Kind() == reflect.String {
-		if pointed != nil {
-			ptr = pointed
+		if ptrVal.Kind() == reflect.Map &&
+			ptrVal.Type().Key().Kind() == reflect.String {
+			return setFormMap(ptrVal.Interface(), form)
 		}
+	} else if ptrVal.Kind() == reflect.Map &&
+		ptrVal.Type().Key().Kind() == reflect.String {
 		return setFormMap(ptr, form)
 	}
 
@@ -88,8 +87,461 @@ func (form formSource) TrySet(
 	return setByForm(value, field, form, tagValue, opt)
 }
 
+var (
+	textUnmarshalerType = reflect.TypeFor[encoding.TextUnmarshaler]()
+	bindUnmarshalerType = reflect.TypeFor[BindUnmarshaler]()
+	formTimeType        = reflect.TypeFor[time.Time]()
+	fileHeaderType      = reflect.TypeFor[multipart.FileHeader]()
+	durationType        = reflect.TypeFor[time.Duration]()
+	structPlanCache     sync.Map // map[structPlanKey]*structPlan
+)
+
+type structPlanKey struct {
+	typ reflect.Type
+	tag string
+}
+
+type timeFormatKind uint8
+
+const (
+	timeFmtLayout timeFormatKind = iota
+	timeFmtUnix
+	timeFmtUnixMilli
+	timeFmtUnixMicro
+	timeFmtUnixNano
+)
+
+type fieldPlan struct {
+	fieldIdx   int
+	kind       reflect.Kind
+	baseKind   reflect.Kind // element kind after unwrapping one pointer level
+	baseType   reflect.Type
+	anonymous  bool
+	tagValue   string
+	opt        setOptions
+	cfTag      string
+	timeFormat string
+	timeKind   timeFormatKind
+	timeUTC    bool
+	timeLoc    string
+	isTime     bool
+	isFileHdr  bool
+	isDuration bool
+	canCustom  bool // baseType or *baseType implements BindUnmarshaler or encoding.TextUnmarshaler
+	field      reflect.StructField
+	subPlan    *structPlan
+}
+
+type structPlan struct {
+	fields   []fieldPlan
+	hasCycle bool
+}
+
+func getStructPlan(t reflect.Type, tag string) *structPlan {
+	key := structPlanKey{typ: t, tag: tag}
+	if cached, ok := structPlanCache.Load(key); ok {
+		return cached.(*structPlan)
+	}
+	plan := compileStructPlan(t, tag, nil)
+	actual, _ := structPlanCache.LoadOrStore(key, plan)
+	return actual.(*structPlan)
+}
+
+func compileStructPlan(t reflect.Type, tag string, parents []reflect.Type) *structPlan {
+	if slices.Contains(parents, t) {
+		return &structPlan{hasCycle: true}
+	}
+	parents = append(parents, t)
+
+	numField := t.NumField()
+	fields := make([]fieldPlan, 0, numField)
+	hasCycle := false
+
+	for i := range numField {
+		sf := t.Field(i)
+		if sf.PkgPath != "" && !sf.Anonymous { // unexported
+			continue
+		}
+		rawTag := sf.Tag.Get(tag)
+		if rawTag == "-" {
+			continue
+		}
+
+		fp := fieldPlan{
+			fieldIdx:  i,
+			kind:      sf.Type.Kind(),
+			baseType:  sf.Type,
+			anonymous: sf.Anonymous,
+		}
+		if fp.kind == reflect.Pointer {
+			fp.baseType = sf.Type.Elem()
+		}
+		fp.baseKind = fp.baseType.Kind()
+
+		tagValue, opts := head(rawTag, ",")
+		if tagValue == "" {
+			tagValue = sf.Name
+		}
+		fp.tagValue = tagValue
+
+		var opt string
+		for len(opts) > 0 {
+			opt, opts = head(opts, ",")
+			if k, v := head(opt, "="); k == "default" {
+				fp.opt.isDefaultExists = true
+				fp.opt.defaultValue = v
+			} else if k, v = head(opt, "="); k == "parser" {
+				fp.opt.parser = v
+			}
+		}
+
+		fp.cfTag = sf.Tag.Get("collection_format")
+		ptrType := reflect.PointerTo(fp.baseType)
+		hasBind := ptrType.Implements(bindUnmarshalerType)
+		hasText := fp.opt.parser == "encoding.TextUnmarshaler" &&
+			ptrType.Implements(textUnmarshalerType)
+		fp.canCustom = hasBind || hasText
+
+		// convert semicolon-separated default values to csv-separated values for processing in setByForm
+		if fp.opt.isDefaultExists &&
+			(fp.baseKind == reflect.Slice || fp.baseKind == reflect.Array) {
+			isCustomPtr := fp.kind == reflect.Pointer && fp.canCustom
+			if !isCustomPtr && (fp.cfTag == "" || fp.cfTag == "multi" || fp.cfTag == "csv") {
+				fp.opt.defaultValue = strings.ReplaceAll(fp.opt.defaultValue, ";", ",")
+			}
+		}
+
+		switch fp.baseType {
+		case formTimeType:
+			fp.isTime = true
+			tf := sf.Tag.Get("time_format")
+			if tf == "" {
+				tf = time.RFC3339
+			}
+			fp.timeFormat = tf
+			switch strings.ToLower(tf) {
+			case "unix":
+				fp.timeKind = timeFmtUnix
+			case "unixmilli":
+				fp.timeKind = timeFmtUnixMilli
+			case "unixmicro":
+				fp.timeKind = timeFmtUnixMicro
+			case "unixnano":
+				fp.timeKind = timeFmtUnixNano
+			default:
+				fp.timeKind = timeFmtLayout
+				if isUTC, _ := strconv.ParseBool(sf.Tag.Get("time_utc")); isUTC {
+					fp.timeUTC = true
+				}
+				fp.timeLoc = sf.Tag.Get("time_location")
+			}
+		case fileHeaderType:
+			fp.isFileHdr = true
+		case durationType:
+			fp.isDuration = true
+		}
+
+		// Preserve the StructField for slice/array element tags (e.g. time_format).
+		if fp.baseKind == reflect.Slice || fp.baseKind == reflect.Array {
+			fp.field = sf
+		}
+
+		// Handle multi-level pointers via fallback to dynamic mapping.
+		switch fp.baseKind {
+		case reflect.Pointer:
+			hasCycle = true
+		case reflect.Struct:
+			sub := compileStructPlan(fp.baseType, tag, parents)
+			if sub.hasCycle {
+				hasCycle = true
+			}
+			fp.subPlan = sub
+		}
+
+		fields = append(fields, fp)
+	}
+
+	return &structPlan{fields: fields, hasCycle: hasCycle}
+}
+
+func planHasMatch(plan *structPlan, form map[string][]string) bool {
+	if plan == nil {
+		return false
+	}
+	for i := range plan.fields {
+		fp := &plan.fields[i]
+		if fp.baseKind != reflect.Struct || !fp.anonymous {
+			if _, ok := form[fp.tagValue]; ok || fp.opt.isDefaultExists {
+				return true
+			}
+		}
+		if fp.subPlan != nil && planHasMatch(fp.subPlan, form) {
+			return true
+		}
+	}
+	return false
+}
+
+func mappingFormByPlan(
+	value reflect.Value,
+	plan *structPlan,
+	form map[string][]string,
+) (bool, error) {
+	var isSet bool
+	for i := range plan.fields {
+		fp := &plan.fields[i]
+		fv := value.Field(fp.fieldIdx)
+
+		if fp.kind == reflect.Pointer && fv.IsNil() {
+			// Skip nil pointer allocation when neither the field nor any nested field matches.
+			if fp.baseKind == reflect.Struct {
+				_, direct := form[fp.tagValue]
+				if (fp.anonymous || (!direct && !fp.opt.isDefaultExists)) &&
+					!planHasMatch(fp.subPlan, form) {
+					continue
+				}
+			} else {
+				if _, ok := form[fp.tagValue]; !ok && !fp.opt.isDefaultExists {
+					continue
+				}
+			}
+			vPtr := reflect.New(fp.baseType)
+			ok, err := mappingFormField(vPtr.Elem(), fp, form)
+			if err != nil {
+				return false, err
+			}
+			if ok {
+				fv.Set(vPtr)
+				isSet = true
+			}
+			continue
+		}
+
+		if fp.kind == reflect.Pointer {
+			fv = fv.Elem()
+		}
+		ok, err := mappingFormField(fv, fp, form)
+		if err != nil {
+			return false, err
+		}
+		isSet = isSet || ok
+	}
+	return isSet, nil
+}
+
+func mappingFormField(value reflect.Value, fp *fieldPlan, form map[string][]string) (bool, error) {
+	if fp.baseKind != reflect.Struct || !fp.anonymous {
+		vs, ok := form[fp.tagValue]
+		if ok || fp.opt.isDefaultExists {
+			set, err := setByFormWithPlan(value, vs, ok, fp)
+			if err != nil {
+				return false, err
+			}
+			if set {
+				return true, nil
+			}
+		}
+	}
+	if fp.subPlan != nil {
+		return mappingFormByPlan(value, fp.subPlan, form)
+	}
+	return false, nil
+}
+
+func setByFormWithPlan(
+	value reflect.Value,
+	vs []string,
+	ok bool,
+	fp *fieldPlan,
+) (bool, error) {
+	switch fp.baseKind {
+	case reflect.Slice:
+		if len(vs) == 0 {
+			if !fp.opt.isDefaultExists {
+				return false, nil
+			}
+			vs = []string{fp.opt.defaultValue}
+			if fp.cfTag == "" || fp.cfTag == "multi" {
+				vs = strings.Split(fp.opt.defaultValue, ",")
+			}
+		}
+		if fp.canCustom {
+			if set, err := trySetUsingParser(vs[0], value, fp.opt.parser); set {
+				return set, err
+			} else if set, err = trySetCustom(vs[0], value); set {
+				return set, err
+			}
+		}
+		var err error
+		if vs, err = trySplitTag(vs, fp.cfTag); err != nil {
+			return false, err
+		}
+		return true, setSlice(vs, value, fp.field, fp.opt)
+	case reflect.Array:
+		if len(vs) == 0 {
+			if !fp.opt.isDefaultExists {
+				return false, nil
+			}
+			vs = []string{fp.opt.defaultValue}
+			if fp.cfTag == "" || fp.cfTag == "multi" {
+				vs = strings.Split(fp.opt.defaultValue, ",")
+			}
+		}
+		if fp.canCustom {
+			if set, err := trySetUsingParser(vs[0], value, fp.opt.parser); set {
+				return set, err
+			} else if set, err = trySetCustom(vs[0], value); set {
+				return set, err
+			}
+		}
+		var err error
+		if vs, err = trySplitTag(vs, fp.cfTag); err != nil {
+			return false, err
+		}
+		if len(vs) != value.Len() {
+			return false, fmt.Errorf("%q is not valid value for %s", vs, value.Type().String())
+		}
+		return true, setArray(vs, value, fp.field, fp.opt)
+	default:
+		var val string
+		if !ok || len(vs) == 0 || vs[0] == "" {
+			val = fp.opt.defaultValue
+		} else {
+			val = vs[0]
+		}
+		if fp.canCustom {
+			if set, err := trySetUsingParser(val, value, fp.opt.parser); set {
+				return set, err
+			} else if set, err = trySetCustom(val, value); set {
+				return set, err
+			}
+		}
+		return true, setWithProperTypePlan(val, value, fp)
+	}
+}
+
+func setWithProperTypePlan(val string, value reflect.Value, fp *fieldPlan) error {
+	if fp.baseKind != reflect.String {
+		val = strings.TrimSpace(val)
+	}
+
+	switch fp.baseKind {
+	case reflect.Int:
+		return setIntField(val, 0, value)
+	case reflect.Int8:
+		return setIntField(val, 8, value)
+	case reflect.Int16:
+		return setIntField(val, 16, value)
+	case reflect.Int32:
+		return setIntField(val, 32, value)
+	case reflect.Int64:
+		if fp.isDuration {
+			return setTimeDuration(val, value)
+		}
+		return setIntField(val, 64, value)
+	case reflect.Uint:
+		return setUintField(val, 0, value)
+	case reflect.Uint8:
+		return setUintField(val, 8, value)
+	case reflect.Uint16:
+		return setUintField(val, 16, value)
+	case reflect.Uint32:
+		return setUintField(val, 32, value)
+	case reflect.Uint64:
+		return setUintField(val, 64, value)
+	case reflect.Bool:
+		return setBoolField(val, value)
+	case reflect.Float32:
+		return setFloatField(val, 32, value)
+	case reflect.Float64:
+		return setFloatField(val, 64, value)
+	case reflect.String:
+		value.SetString(val)
+		return nil
+	case reflect.Struct:
+		if fp.isTime {
+			return setTimeFieldWithPlan(val, fp, value)
+		}
+		if fp.isFileHdr {
+			return nil
+		}
+		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
+	case reflect.Map:
+		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
+	default:
+		return errUnknownType
+	}
+}
+
+func setTimeValue(value reflect.Value, t time.Time) {
+	if value.CanAddr() {
+		if tp, ok := reflect.TypeAssert[*time.Time](value.Addr()); ok {
+			*tp = t
+			return
+		}
+	}
+	value.Set(reflect.ValueOf(t))
+}
+
+func setTimeFieldWithPlan(val string, fp *fieldPlan, value reflect.Value) error {
+	if val == "" {
+		setTimeValue(value, time.Time{})
+		return nil
+	}
+
+	if fp.timeKind != timeFmtLayout {
+		tv, err := strconv.ParseInt(val, 10, 64)
+		if err != nil {
+			return err
+		}
+		var t time.Time
+		switch fp.timeKind {
+		case timeFmtUnix:
+			t = time.Unix(tv, 0)
+		case timeFmtUnixMilli:
+			t = time.UnixMilli(tv)
+		case timeFmtUnixMicro:
+			t = time.UnixMicro(tv)
+		default:
+			t = time.Unix(0, tv)
+		}
+		setTimeValue(value, t)
+		return nil
+	}
+
+	l := time.Local
+	if fp.timeUTC {
+		l = time.UTC
+	}
+	if fp.timeLoc != "" {
+		loc, err := time.LoadLocation(fp.timeLoc)
+		if err != nil {
+			return err
+		}
+		l = loc
+	}
+
+	t, err := time.ParseInLocation(fp.timeFormat, val, l)
+	if err != nil {
+		return err
+	}
+	setTimeValue(value, t)
+	return nil
+}
+
 func mappingByPtr(ptr any, setter setter, tag string) error {
-	_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag, nil)
+	v := reflect.ValueOf(ptr)
+	if form, ok := setter.(formSource); ok && v.Kind() == reflect.Pointer && !v.IsNil() {
+		elem := v.Elem()
+		if elem.Kind() == reflect.Struct {
+			plan := getStructPlan(elem.Type(), tag)
+			if !plan.hasCycle {
+				_, err := mappingFormByPlan(elem, plan, form)
+				return err
+			}
+		}
+	}
+	_, err := mapping(v, emptyField, setter, tag, nil)
 	return err
 }
 
@@ -255,7 +707,10 @@ func trySetUsingParser(val string, value reflect.Value, parser string) (isSet bo
 }
 
 func trySplit(vs []string, field reflect.StructField) (newVs []string, err error) {
-	cfTag := field.Tag.Get("collection_format")
+	return trySplitTag(vs, field.Tag.Get("collection_format"))
+}
+
+func trySplitTag(vs []string, cfTag string) (newVs []string, err error) {
 	if cfTag == "" || cfTag == "multi" {
 		return vs, nil
 	}
@@ -424,10 +879,10 @@ func setWithProperType(
 	case reflect.String:
 		value.SetString(val)
 	case reflect.Struct:
-		switch value.Interface().(type) {
-		case time.Time:
+		switch value.Type() {
+		case formTimeType:
 			return setTimeField(val, field, value)
-		case multipart.FileHeader:
+		case fileHeaderType:
 			return nil
 		}
 		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
@@ -495,7 +950,7 @@ func setTimeField(val string, structField reflect.StructField, value reflect.Val
 	}
 
 	if val == "" {
-		value.Set(reflect.ValueOf(time.Time{}))
+		setTimeValue(value, time.Time{})
 		return nil
 	}
 
@@ -518,7 +973,7 @@ func setTimeField(val string, structField reflect.StructField, value reflect.Val
 			t = time.Unix(0, tv)
 		}
 
-		value.Set(reflect.ValueOf(t))
+		setTimeValue(value, t)
 		return nil
 	}
 
@@ -540,7 +995,7 @@ func setTimeField(val string, structField reflect.StructField, value reflect.Val
 		return err
 	}
 
-	value.Set(reflect.ValueOf(t))
+	setTimeValue(value, t)
 	return nil
 }
 
