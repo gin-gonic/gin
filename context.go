@@ -1379,7 +1379,7 @@ func (c *Context) FileAttachment(filepath, filename string) {
 			Set("Content-Disposition", `attachment; filename="`+escapeQuotes(filename)+`"`)
 	} else {
 		c.Writer.Header().
-			Set("Content-Disposition", `attachment; filename*=UTF-8''`+url.QueryEscape(filename))
+			Set("Content-Disposition", `attachment; filename*=UTF-8''`+strings.ReplaceAll(url.QueryEscape(filename), "+", "%20"))
 	}
 	http.ServeFile(c.Writer, c.Request, filepath)
 }
