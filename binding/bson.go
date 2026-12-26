@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/http"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type bsonBinding struct{}
@@ -26,5 +26,8 @@ func (b bsonBinding) Bind(req *http.Request, obj any) error {
 }
 
 func (bsonBinding) BindBody(body []byte, obj any) error {
-	return bson.Unmarshal(body, obj)
+	if err := bson.Unmarshal(body, obj); err != nil {
+		return err
+	}
+	return validate(obj)
 }

@@ -21,7 +21,7 @@ import (
 	"github.com/gin-gonic/gin/testdata/protoexample"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -68,17 +68,17 @@ type FooStructDisallowUnknownFields struct {
 }
 
 type FooBarStructForTimeType struct {
-	TimeFoo       time.Time `form:"time_foo" time_format:"2006-01-02" time_utc:"1" time_location:"Asia/Chongqing"`
-	TimeBar       time.Time `form:"time_bar" time_format:"2006-01-02" time_utc:"1"`
-	CreateTime    time.Time `form:"createTime" time_format:"unixNano"`
-	UnixTime      time.Time `form:"unixTime" time_format:"unix"`
+	TimeFoo       time.Time `form:"time_foo"      time_format:"2006-01-02" time_utc:"1" time_location:"Asia/Chongqing"`
+	TimeBar       time.Time `form:"time_bar"      time_format:"2006-01-02" time_utc:"1"`
+	CreateTime    time.Time `form:"createTime"    time_format:"unixNano"`
+	UnixTime      time.Time `form:"unixTime"      time_format:"unix"`
 	UnixMilliTime time.Time `form:"unixMilliTime" time_format:"unixmilli"`
 	UnixMicroTime time.Time `form:"unixMicroTime" time_format:"uNiXmiCrO"`
 }
 
 type FooStructForTimeTypeNotUnixFormat struct {
-	CreateTime    time.Time `form:"createTime" time_format:"unixNano"`
-	UnixTime      time.Time `form:"unixTime" time_format:"unix"`
+	CreateTime    time.Time `form:"createTime"    time_format:"unixNano"`
+	UnixTime      time.Time `form:"unixTime"      time_format:"unix"`
 	UnixMilliTime time.Time `form:"unixMilliTime" time_format:"unixMilli"`
 	UnixMicroTime time.Time `form:"unixMicroTime" time_format:"unixMicro"`
 }
@@ -203,7 +203,15 @@ func TestBindingJSONSlice(t *testing.T) {
 	testBodyBindingSlice(t, JSON, "json", "/", "/", `[{"foo": "123"}]`, `[{"foo": ""}]`)
 	testBodyBindingSlice(t, JSON, "json", "/", "/", `[{"foo": "123"}]`, `[{"foo": 123}]`)
 	testBodyBindingSlice(t, JSON, "json", "/", "/", `[{"foo": "123"}]`, `[{"bar": 123}]`)
-	testBodyBindingSlice(t, JSON, "json", "/", "/", `[{"foo": "123"}]`, `[{"foo": "123456789012345678901234567890123"}]`)
+	testBodyBindingSlice(
+		t,
+		JSON,
+		"json",
+		"/",
+		"/",
+		`[{"foo": "123"}]`,
+		`[{"foo": "123456789012345678901234567890123"}]`,
+	)
 }
 
 func TestBindingJSONUseNumber(t *testing.T) {
@@ -269,12 +277,22 @@ func TestBindingFormDefaultValue2(t *testing.T) {
 }
 
 func TestBindingFormForTime(t *testing.T) {
-	testFormBindingForTime(t, http.MethodPost,
-		"/", "/",
-		"time_foo=2017-11-15&time_bar=&createTime=1562400033000000123&unixTime=1562400033&unixMilliTime=1562400033001&unixMicroTime=1562400033000012", "bar2=foo")
-	testFormBindingForTimeNotUnixFormat(t, http.MethodPost,
-		"/", "/",
-		"time_foo=2017-11-15&createTime=bad&unixTime=bad&unixMilliTime=bad&unixMicroTime=bad", "bar2=foo")
+	testFormBindingForTime(
+		t,
+		http.MethodPost,
+		"/",
+		"/",
+		"time_foo=2017-11-15&time_bar=&createTime=1562400033000000123&unixTime=1562400033&unixMilliTime=1562400033001&unixMicroTime=1562400033000012",
+		"bar2=foo",
+	)
+	testFormBindingForTimeNotUnixFormat(
+		t,
+		http.MethodPost,
+		"/",
+		"/",
+		"time_foo=2017-11-15&createTime=bad&unixTime=bad&unixMilliTime=bad&unixMicroTime=bad",
+		"bar2=foo",
+	)
 	testFormBindingForTimeNotFormat(t, http.MethodPost,
 		"/", "/",
 		"time_foo=2017-11-15", "bar2=foo")
@@ -287,12 +305,22 @@ func TestBindingFormForTime(t *testing.T) {
 }
 
 func TestBindingFormForTime2(t *testing.T) {
-	testFormBindingForTime(t, http.MethodGet,
-		"/?time_foo=2017-11-15&time_bar=&createTime=1562400033000000123&unixTime=1562400033&unixMilliTime=1562400033001&unixMicroTime=1562400033000012", "/?bar2=foo",
-		"", "")
-	testFormBindingForTimeNotUnixFormat(t, http.MethodPost,
-		"/", "/",
-		"time_foo=2017-11-15&createTime=bad&unixTime=bad&unixMilliTime=bad&unixMicroTime=bad", "bar2=foo")
+	testFormBindingForTime(
+		t,
+		http.MethodGet,
+		"/?time_foo=2017-11-15&time_bar=&createTime=1562400033000000123&unixTime=1562400033&unixMilliTime=1562400033001&unixMicroTime=1562400033000012",
+		"/?bar2=foo",
+		"",
+		"",
+	)
+	testFormBindingForTimeNotUnixFormat(
+		t,
+		http.MethodPost,
+		"/",
+		"/",
+		"time_foo=2017-11-15&createTime=bad&unixTime=bad&unixMilliTime=bad&unixMicroTime=bad",
+		"bar2=foo",
+	)
 	testFormBindingForTimeNotFormat(t, http.MethodGet,
 		"/?time_foo=2017-11-15", "/?bar2=foo",
 		"", "")
@@ -501,28 +529,44 @@ func TestBindingYAMLFail(t *testing.T) {
 }
 
 func createFormPostRequest(t *testing.T) *http.Request {
-	req, err := http.NewRequest(http.MethodPost, "/?foo=getfoo&bar=getbar", bytes.NewBufferString("foo=bar&bar=foo"))
+	req, err := http.NewRequest(
+		http.MethodPost,
+		"/?foo=getfoo&bar=getbar",
+		bytes.NewBufferString("foo=bar&bar=foo"),
+	)
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", MIMEPOSTForm)
 	return req
 }
 
 func createDefaultFormPostRequest(t *testing.T) *http.Request {
-	req, err := http.NewRequest(http.MethodPost, "/?foo=getfoo&bar=getbar", bytes.NewBufferString("foo=bar"))
+	req, err := http.NewRequest(
+		http.MethodPost,
+		"/?foo=getfoo&bar=getbar",
+		bytes.NewBufferString("foo=bar"),
+	)
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", MIMEPOSTForm)
 	return req
 }
 
 func createFormPostRequestForMap(t *testing.T) *http.Request {
-	req, err := http.NewRequest(http.MethodPost, "/?map_foo=getfoo", bytes.NewBufferString("map_foo={\"bar\":123}"))
+	req, err := http.NewRequest(
+		http.MethodPost,
+		"/?map_foo=getfoo",
+		bytes.NewBufferString("map_foo={\"bar\":123}"),
+	)
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", MIMEPOSTForm)
 	return req
 }
 
 func createFormPostRequestForMapFail(t *testing.T) *http.Request {
-	req, err := http.NewRequest(http.MethodPost, "/?map_foo=getfoo", bytes.NewBufferString("map_foo=hello"))
+	req, err := http.NewRequest(
+		http.MethodPost,
+		"/?map_foo=getfoo",
+		bytes.NewBufferString("map_foo=hello"),
+	)
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", MIMEPOSTForm)
 	return req
@@ -600,7 +644,10 @@ func createFormMultipartRequestForMap(t *testing.T) *http.Request {
 	defer mw.Close()
 
 	require.NoError(t, mw.SetBoundary(boundary))
-	require.NoError(t, mw.WriteField("map_foo", "{\"bar\":123, \"name\":\"thinkerou\", \"pai\": 3.14}"))
+	require.NoError(
+		t,
+		mw.WriteField("map_foo", "{\"bar\":123, \"name\":\"thinkerou\", \"pai\": 3.14}"),
+	)
 	req, err := http.NewRequest(http.MethodPost, "/?map_foo=getfoo", body)
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", MIMEMultipartPOSTForm+"; boundary="+boundary)
@@ -638,6 +685,42 @@ func TestBindingDefaultValueFormPost(t *testing.T) {
 
 	assert.Equal(t, "bar", obj.Foo)
 	assert.Equal(t, "hello", obj.Bar)
+}
+
+func TestBindingFormQueryMethod(t *testing.T) {
+	// MethodQuery is declared in the gin package, which binding cannot import.
+	for _, b := range []Binding{Default("QUERY", MIMEPOSTForm), FormPost} {
+		req, err := http.NewRequest("QUERY", "/?bar=getbar", strings.NewReader("foo=bar&bar=foo"))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", MIMEPOSTForm)
+
+		var obj FooBarStruct
+		require.NoError(t, b.Bind(req, &obj), b.Name())
+		assert.Equal(t, "bar", obj.Foo, b.Name())
+		assert.Equal(t, "foo", obj.Bar, b.Name())
+		assert.Equal(t, "QUERY", req.Method)
+	}
+}
+
+func TestBindingFormQueryMethodInvalidBody(t *testing.T) {
+	for _, b := range []Binding{Form, FormPost} {
+		req, err := http.NewRequest("QUERY", "/", strings.NewReader("foo=%zz"))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", MIMEPOSTForm)
+
+		var obj FooBarStruct
+		require.ErrorContains(t, b.Bind(req, &obj), "invalid URL escape", b.Name())
+	}
+}
+
+func TestBindingFormQueryMethodWithoutBody(t *testing.T) {
+	req, err := http.NewRequest("QUERY", "/?foo=bar&bar=foo", nil)
+	require.NoError(t, err)
+
+	var obj FooBarStruct
+	require.NoError(t, Form.Bind(req, &obj))
+	assert.Equal(t, "bar", obj.Foo)
+	assert.Equal(t, "foo", obj.Bar)
 }
 
 func TestBindingFormPostForMap(t *testing.T) {
@@ -713,7 +796,7 @@ func TestBindingFormMultipartForMapFail(t *testing.T) {
 
 func TestBindingProtoBuf(t *testing.T) {
 	test := &protoexample.Test{
-		Label: proto.String("yes"),
+		Label: new("yes"),
 	}
 	data, _ := proto.Marshal(test)
 
@@ -725,7 +808,7 @@ func TestBindingProtoBuf(t *testing.T) {
 
 func TestBindingProtoBufFail(t *testing.T) {
 	test := &protoexample.Test{
-		Label: proto.String("yes"),
+		Label: new("yes"),
 	}
 	data, _ := proto.Marshal(test)
 
@@ -855,6 +938,53 @@ func TestUriInnerBinding(t *testing.T) {
 	assert.Equal(t, expectedAge, tag.S.Age)
 }
 
+func TestBindingRecursiveStruct(t *testing.T) {
+	type node struct {
+		Name   string `form:"name" header:"name" uri:"name"`
+		Parent *node
+	}
+
+	t.Run("query", func(t *testing.T) {
+		var obj node
+		req := requestWithBody(http.MethodGet, "/?name=root", "")
+		require.NoError(t, Query.Bind(req, &obj))
+		assert.Equal(t, "root", obj.Name)
+		assert.Nil(t, obj.Parent)
+	})
+
+	t.Run("form", func(t *testing.T) {
+		var obj node
+		req := requestWithBody(http.MethodPost, "/", "name=root")
+		req.Header.Set("Content-Type", MIMEPOSTForm)
+		require.NoError(t, Form.Bind(req, &obj))
+		assert.Equal(t, "root", obj.Name)
+		assert.Nil(t, obj.Parent)
+	})
+
+	t.Run("multipart", func(t *testing.T) {
+		var obj node
+		req := createFormMultipartRequest(t)
+		require.NoError(t, FormMultipart.Bind(req, &obj))
+		assert.Nil(t, obj.Parent)
+	})
+
+	t.Run("header", func(t *testing.T) {
+		var obj node
+		req := requestWithBody(http.MethodGet, "/", "")
+		req.Header.Set("name", "root")
+		require.NoError(t, Header.Bind(req, &obj))
+		assert.Equal(t, "root", obj.Name)
+		assert.Nil(t, obj.Parent)
+	})
+
+	t.Run("uri", func(t *testing.T) {
+		var obj node
+		require.NoError(t, Uri.BindUri(map[string][]string{"name": {"root"}}, &obj))
+		assert.Equal(t, "root", obj.Name)
+		assert.Nil(t, obj.Parent)
+	})
+}
+
 func testFormBindingEmbeddedStruct(t *testing.T, method, path, badPath, body, badBody string) {
 	b := Form
 	assert.Equal(t, "form", b.Name())
@@ -979,7 +1109,10 @@ func testFormBindingForTime(t *testing.T, method, path, badPath, body, badBody s
 	require.Error(t, err)
 }
 
-func testFormBindingForTimeNotUnixFormat(t *testing.T, method, path, badPath, body, badBody string) {
+func testFormBindingForTimeNotUnixFormat(
+	t *testing.T,
+	method, path, badPath, body, badBody string,
+) {
 	b := Form
 	assert.Equal(t, "form", b.Name())
 
@@ -1103,7 +1236,7 @@ func testFormBindingInvalidName2(t *testing.T, method, path, badPath, body, badB
 	require.Error(t, err)
 }
 
-func testFormBindingForType(t *testing.T, method, path, badPath, body, badBody string, typ string) {
+func testFormBindingForType(t *testing.T, method, path, badPath, body, badBody, typ string) {
 	b := Form
 	assert.Equal(t, "form", b.Name())
 
@@ -1225,7 +1358,7 @@ func testBodyBinding(t *testing.T, b Binding, name, path, badPath, body, badBody
 
 	obj = FooStruct{}
 	req = requestWithBody(http.MethodPost, badPath, badBody)
-	err = JSON.Bind(req, &obj)
+	err = b.Bind(req, &obj)
 	require.Error(t, err)
 }
 
@@ -1306,7 +1439,11 @@ func testBodyBindingUseNumber2(t *testing.T, b Binding, name, path, badPath, bod
 	require.Error(t, err)
 }
 
-func testBodyBindingDisallowUnknownFields(t *testing.T, b Binding, path, badPath, body, badBody string) {
+func testBodyBindingDisallowUnknownFields(
+	t *testing.T,
+	b Binding,
+	path, badPath, body, badBody string,
+) {
 	EnableDecoderDisallowUnknownFields = true
 	defer func() {
 		EnableDecoderDisallowUnknownFields = false
@@ -1336,7 +1473,7 @@ func testBodyBindingFail(t *testing.T, b Binding, name, path, badPath, body, bad
 
 	obj = FooStruct{}
 	req = requestWithBody(http.MethodPost, badPath, badBody)
-	err = JSON.Bind(req, &obj)
+	err = b.Bind(req, &obj)
 	require.Error(t, err)
 }
 
@@ -1430,5 +1567,5 @@ func testProtoBodyBindingFail(t *testing.T, b Binding, name, path, badPath, body
 
 func requestWithBody(method, path, body string) (req *http.Request) {
 	req, _ = http.NewRequest(method, path, bytes.NewBufferString(body))
-	return
+	return req
 }
