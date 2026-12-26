@@ -556,3 +556,10 @@ func TestLoggerWithConfigSkipQueryString(t *testing.T) {
 	assert.Contains(t, buffer.String(), "200")
 	assert.NotContains(t, buffer.String(), "a=21")
 }
+
+func TestAppendLogTimestamp(t *testing.T) {
+	for _, year := range []int{-1, 0, 2026, 9999, 10000} {
+		ts := time.Date(year, time.January, 2, 3, 4, 5, 0, time.UTC)
+		assert.Equal(t, ts.Format("2006/01/02 - 15:04:05"), string(appendLogTimestamp(nil, ts)))
+	}
+}

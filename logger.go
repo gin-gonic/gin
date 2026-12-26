@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -164,8 +165,50 @@ func (p *LogFormatterParams) IsOutputColor() bool {
 	return consoleColorMode == forceColor || (consoleColorMode == autoColor && p.isTerm)
 }
 
-// defaultLogFormatter is the default log format function Logger middleware uses.
-var defaultLogFormatter = func(param LogFormatterParams) string {
+var logBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, 0, 256)
+		return &buf
+	},
+}
+
+// appendLogTimestamp appends t formatted as "2006/01/02 - 15:04:05" without
+// parsing a layout string.
+func appendLogTimestamp(buf []byte, t time.Time) []byte {
+	year, month, day := t.Date()
+	hour, minute, sec := t.Clock()
+	var tmp [21]byte
+	// Year (4 digits)
+	if year < 0 || year > 9999 {
+		return t.AppendFormat(buf, "2006/01/02 - 15:04:05")
+	}
+	y := year
+	tmp[0] = byte('0' + (y/1000)%10)
+	tmp[1] = byte('0' + (y/100)%10)
+	tmp[2] = byte('0' + (y/10)%10)
+	tmp[3] = byte('0' + y%10)
+	tmp[4] = '/'
+	tmp[5] = byte('0' + int(month)/10)
+	tmp[6] = byte('0' + int(month)%10)
+	tmp[7] = '/'
+	tmp[8] = byte('0' + day/10)
+	tmp[9] = byte('0' + day%10)
+	tmp[10] = ' '
+	tmp[11] = '-'
+	tmp[12] = ' '
+	tmp[13] = byte('0' + hour/10)
+	tmp[14] = byte('0' + hour%10)
+	tmp[15] = ':'
+	tmp[16] = byte('0' + minute/10)
+	tmp[17] = byte('0' + minute%10)
+	tmp[18] = ':'
+	tmp[19] = byte('0' + sec/10)
+	tmp[20] = byte('0' + sec%10)
+	return append(buf, tmp[:]...)
+}
+
+// appendDefaultLog formats param into buf matching defaultLogFormatter.
+func appendDefaultLog(buf []byte, param LogFormatterParams) []byte {
 	var statusColor, methodColor, resetColor, latencyColor string
 	if param.IsOutputColor() {
 		statusColor = param.StatusCodeColor()
@@ -185,9 +228,8 @@ var defaultLogFormatter = func(param LogFormatterParams) string {
 
 	// Built by hand instead of fmt.Sprintf to cut per-request allocations;
 	// the output matches "[GIN] %v |%s %3d %s|%s %8v %s| %15s |%s %-7s %s %#v\n%s".
-	buf := make([]byte, 0, 256)
 	buf = append(buf, "[GIN] "...)
-	buf = param.TimeStamp.AppendFormat(buf, "2006/01/02 - 15:04:05")
+	buf = appendLogTimestamp(buf, param.TimeStamp)
 	buf = append(buf, " |"...)
 	buf = append(buf, statusColor...)
 	buf = append(buf, ' ')
@@ -217,7 +259,13 @@ var defaultLogFormatter = func(param LogFormatterParams) string {
 	buf = strconv.AppendQuote(buf, param.Path)
 	buf = append(buf, '\n')
 	buf = append(buf, param.ErrorMessage...)
-	return string(buf)
+	return buf
+}
+
+// defaultLogFormatter is the default log format function Logger middleware uses.
+var defaultLogFormatter = func(param LogFormatterParams) string {
+	buf := make([]byte, 0, 256)
+	return string(appendDefaultLog(buf, param))
 }
 
 // appendPadded appends s padded with spaces to width runes, like fmt's %*s / %-*s.
@@ -286,7 +334,8 @@ func LoggerWithWriter(out io.Writer, notlogged ...string) HandlerFunc {
 // LoggerWithConfig instance a Logger middleware with config.
 func LoggerWithConfig(conf LoggerConfig) HandlerFunc {
 	formatter := conf.Formatter
-	if formatter == nil {
+	useDefaultFormatter := formatter == nil
+	if useDefaultFormatter {
 		formatter = defaultLogFormatter
 	}
 
@@ -351,6 +400,13 @@ func LoggerWithConfig(conf LoggerConfig) HandlerFunc {
 
 		param.Path = path
 
-		_, _ = io.WriteString(out, formatter(param))
+		if useDefaultFormatter {
+			bufPtr := logBufPool.Get().(*[]byte)
+			*bufPtr = appendDefaultLog((*bufPtr)[:0], param)
+			_, _ = out.Write(*bufPtr)
+			logBufPool.Put(bufPtr)
+		} else {
+			_, _ = io.WriteString(out, formatter(param))
+		}
 	}
 }
