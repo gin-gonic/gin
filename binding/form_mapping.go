@@ -48,15 +48,14 @@ var emptyField = reflect.StructField{}
 func mapFormByTag(ptr any, form map[string][]string, tag string) error {
 	// Check if ptr is a map
 	ptrVal := reflect.ValueOf(ptr)
-	var pointed any
-	if ptrVal.Kind() == reflect.Pointer {
+	isPointer := ptrVal.Kind() == reflect.Pointer
+	if isPointer {
 		ptrVal = ptrVal.Elem()
-		pointed = ptrVal.Interface()
 	}
 	if ptrVal.Kind() == reflect.Map &&
 		ptrVal.Type().Key().Kind() == reflect.String {
-		if pointed != nil {
-			ptr = pointed
+		if isPointer {
+			ptr = ptrVal.Interface()
 		}
 		return setFormMap(ptr, form)
 	}
@@ -424,10 +423,10 @@ func setWithProperType(
 	case reflect.String:
 		value.SetString(val)
 	case reflect.Struct:
-		switch value.Interface().(type) {
-		case time.Time:
+		switch value.Type() {
+		case reflect.TypeFor[time.Time]():
 			return setTimeField(val, field, value)
-		case multipart.FileHeader:
+		case reflect.TypeFor[multipart.FileHeader]():
 			return nil
 		}
 		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
