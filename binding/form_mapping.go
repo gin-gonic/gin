@@ -879,10 +879,10 @@ func setWithProperType(
 	case reflect.String:
 		value.SetString(val)
 	case reflect.Struct:
-		switch value.Interface().(type) {
-		case time.Time:
+		switch value.Type() {
+		case formTimeType:
 			return setTimeField(val, field, value)
-		case multipart.FileHeader:
+		case fileHeaderType:
 			return nil
 		}
 		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
