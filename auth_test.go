@@ -43,6 +43,19 @@ func TestBasicAuthFails(t *testing.T) {
 			"foo": "bar",
 		})
 	})
+	// A colon in the user name would make the encoded credentials collide
+	// with another account (e.g. "admin"/"foo:bar" vs "admin:foo"/"bar"),
+	// so it is rejected. Colons in passwords remain allowed.
+	assert.Panics(t, func() {
+		processAccounts(Accounts{
+			"admin:foo": "bar",
+		})
+	})
+	assert.NotPanics(t, func() {
+		processAccounts(Accounts{
+			"admin": "foo:bar",
+		})
+	})
 }
 
 func TestBasicAuthSearchCredential(t *testing.T) {
