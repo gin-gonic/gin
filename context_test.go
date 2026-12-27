@@ -3775,6 +3775,55 @@ func TestContextWithFallbackErrFromRequestContext(t *testing.T) {
 	assert.EqualError(t, c2.Err(), context.Canceled.Error())
 }
 
+// net/http and database/sql keep using the context they were given from their own goroutines,
+// even after the handler has returned. Run with -race.
+func TestContextUsedByLibraryAfterRequest(t *testing.T) {
+	for _, fallback := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ContextWithFallback=%t", fallback), func(t *testing.T) {
+			router := New()
+			router.ContextWithFallback = fallback
+
+			// Canceling a context derived from c calls c.Done().
+			var cancel context.CancelFunc
+			router.GET("/", func(c *Context) {
+				_, cancel = context.WithCancel(c)
+			})
+
+			var wg sync.WaitGroup
+			for range 1000 {
+				PerformRequest(router, http.MethodGet, "/")
+				wg.Go(cancel)
+			}
+			wg.Wait()
+		})
+	}
+}
+
+func TestContextWithFallbackKeepsRequestAfterHandler(t *testing.T) {
+	type contextKey struct{}
+
+	router := New()
+	router.ContextWithFallback = true
+
+	var contexts []context.Context
+	router.GET("/", func(c *Context) {
+		contexts = append(contexts, c)
+	})
+
+	for i := range 20 {
+		ctx, cancel := context.WithCancel(context.WithValue(t.Context(), contextKey{}, i))
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+		router.ServeHTTP(httptest.NewRecorder(), req)
+		cancel()
+	}
+
+	require.Len(t, contexts, 20)
+	for i, ctx := range contexts {
+		assert.Equal(t, i, ctx.Value(contextKey{}))
+		assert.ErrorIs(t, ctx.Err(), context.Canceled)
+	}
+}
+
 func TestContextWithFallbackValueFromRequestContext(t *testing.T) {
 	type contextKey string
 

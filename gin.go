@@ -779,7 +779,11 @@ func (engine *Engine) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 	engine.handleHTTPRequest(c)
 
-	engine.pool.Put(c)
+	// With the fallback, libraries such as net/http and database/sql may still read the
+	// request's context through c after the handler has returned, so c can't be reused.
+	if !engine.ContextWithFallback {
+		engine.pool.Put(c)
+	}
 }
 
 // HandleContext re-enters a context that has been rewritten.
