@@ -2,7 +2,9 @@ package gin
 
 import (
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,10 +54,45 @@ func TestOnlyFilesFS_Open_err(t *testing.T) {
 func Test_neuteredReaddirFile_Readdir(t *testing.T) {
 	n := neutralizedReaddirFile{}
 
-	res, err := n.Readdir(0)
-
-	require.NoError(t, err)
+	res, err := n.Readdir(10)
 	assert.Nil(t, res)
+	require.ErrorIs(t, err, io.EOF)
+
+	res, err = n.Readdir(0)
+	assert.Nil(t, res)
+	require.ErrorIs(t, err, os.ErrPermission)
+
+	res, err = n.Readdir(-1)
+	assert.Nil(t, res)
+	require.ErrorIs(t, err, os.ErrPermission)
+}
+
+func TestOnlyFilesFS_DirectoryWithoutIndex(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "secret"), 0o700))
+	withIndex := filepath.Join(dir, "withindex")
+	require.NoError(t, os.Mkdir(withIndex, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(withIndex, "index.html"), []byte("index"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hello"), 0o600))
+
+	handler := http.FileServer(Dir(dir, false))
+	for _, tc := range []struct {
+		path string
+		code int
+	}{
+		{"/secret/", http.StatusNotFound},
+		{"/missing/", http.StatusNotFound},
+		{"/", http.StatusNotFound},
+		{"/withindex/", http.StatusOK},
+		{"/hello.txt", http.StatusOK},
+	} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		assert.Equal(t, tc.code, w.Code, tc.path)
+	}
+
+	_, err := Dir(dir, false).Open("/secret")
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestDir_listDirectory(t *testing.T) {
