@@ -780,7 +780,7 @@ walk: // Outer loop for walking the tree
 				// Runes are up to 4 byte long,
 				// -4 would definitely be another rune.
 				var off int
-				for max_ := min(npLen, 3); off < max_; off++ {
+				for max_ := min(npLen, 3); off <= max_; off++ {
 					if i := npLen - off; utf8.RuneStart(oldPath[i]) {
 						// read rune from cached path
 						rv, _ = utf8.DecodeRuneInString(oldPath[i:])
@@ -860,7 +860,7 @@ walk: // Outer loop for walking the tree
 			} else {
 				var rv rune
 				var off int
-				for max_ := min(npLen, 3); off < max_; off++ {
+				for max_ := min(npLen, 3); off <= max_; off++ {
 					if i := npLen - off; utf8.RuneStart(oldPath[i]) {
 						rv, _ = utf8.DecodeRuneInString(oldPath[i:])
 						break

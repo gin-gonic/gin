@@ -1226,6 +1226,35 @@ func TestTreeFindCaseInsensitivePath(t *testing.T) {
 	}
 }
 
+func TestTreeFindCaseInsensitivePathRuneStart(t *testing.T) {
+	tests := []struct {
+		routes []string
+		in     string
+		out    string
+	}{
+		// There is a node with an empty path between a param and a catch-all
+		{[]string{"/files/:dir/*filepath"}, "/FILES/js/", "/files/js/"},
+		{[]string{"/files/:dir/*filepath"}, "/FILES/JS/App.js", "/files/JS/App.js"},
+
+		// F0 9F 98 80 and F0 9F 98 81, so a node ends with 3 bytes of a rune
+		{[]string{"/😀/x", "/😁/x"}, "/😀/X", "/😀/x"},
+		{[]string{"/😀/x", "/😁/x"}, "/😁/X", "/😁/x"},
+	}
+
+	for _, test := range tests {
+		tree := &node{}
+		for _, route := range test.routes {
+			tree.addRoute(route, fakeHandler(route))
+		}
+
+		out, found := tree.findCaseInsensitivePath(test.in, true)
+		if !found || string(out) != test.out {
+			t.Errorf("Wrong result for '%s' with routes %v: got '%s', %t; want '%s'",
+				test.in, test.routes, string(out), found, test.out)
+		}
+	}
+}
+
 func TestTreeInvalidNodeType(t *testing.T) {
 	const panicMsg = "invalid node type"
 
