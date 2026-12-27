@@ -1419,6 +1419,52 @@ func TestTreeFindCaseInsensitivePathWithMultipleChildrenAndWildcard(t *testing.T
 	}
 }
 
+func TestTreeFindCaseInsensitivePathMultiByteRunes(t *testing.T) {
+	tests := []struct {
+		routes []string
+		in     string
+		out    string // empty if no route matches
+	}{
+		// The node path starts with a rune
+		{[]string{"/кот", "/about"}, "/КОТ", "/кот"},
+		{[]string{"/кот", "/about"}, "/бот", ""},
+		{[]string{"/é/", "/about"}, "/É", "/é/"},
+		{[]string{"/é/", "/about"}, "/ê", ""},
+		{[]string{"/οδος", "/οδοι"}, "/ΟΔΟΣ", "/οδος"},
+
+		// The tree is split in the middle of a rune
+		{[]string{"/é", "/ê"}, "/É", "/é"},     // C3 A9, C3 AA; C3 89
+		{[]string{"/é", "/ê"}, "/ĩ", ""},       // C4 A9
+		{[]string{"/я", "/ю"}, "/Я", "/я"},     // D1 8F, D1 8E; D0 AF
+		{[]string{"/я", "/ю"}, "/Џ", ""},       // D0 8F
+		{[]string{"/日", "/月"}, "/旦", ""},       // E6 97 A5, E6 9C 88; E6 97 A6
+		{[]string{"/日", "/旦"}, "/朥", ""},       // E6 97 A5, E6 97 A6; E6 9C A5
+		{[]string{"/日", "/旦", "/a"}, "/朥", ""}, // a node with only a part of a rune
+
+		// The other case of the rune is longer
+		{[]string{"/ⱥ", "/ⱨ", "/a"}, "/Ⱥx", ""},       // E2 B1 A5, E2 B1 A8; C8 BA
+		{[]string{"/ⱥ", "/ⱨ", "/:name/x"}, "/Ⱥx", ""}, // static routes next to a wildcard
+		{[]string{"/Ɐ", "/Ɑ", "/:name/x"}, "/ɐx", ""}, // E2 B1 AF, E2 B1 AD; C9 90
+
+		// Static routes next to a wildcard
+		{[]string{"/u/:name/x", "/u/über/x"}, "/u/ÜBER/X", "/u/über/x"},
+		{[]string{"/u/:name/x", "/u/über/x"}, "/u/öber/X", "/u/öber/x"},
+	}
+
+	for _, test := range tests {
+		tree := &node{}
+		for _, route := range test.routes {
+			tree.addRoute(route, fakeHandler(route))
+		}
+
+		out, found := tree.findCaseInsensitivePath(test.in, true)
+		if found != (test.out != "") || string(out) != test.out {
+			t.Errorf("Wrong result for '%s' with routes %v: got '%s', %t; want '%s'",
+				test.in, test.routes, string(out), found, test.out)
+		}
+	}
+}
+
 func TestTreeFindCaseInsensitivePathWildcardParamAndStaticChild(t *testing.T) {
 	tree := &node{}
 

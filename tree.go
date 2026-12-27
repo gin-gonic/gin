@@ -714,6 +714,36 @@ func shiftNRuneBytes(rb [4]byte, n int) [4]byte {
 	}
 }
 
+// remainingRuneBytes returns the bytes of r that follow prefix, the part of the
+// rune which is matched already. It returns no bytes if r doesn't start with prefix,
+// or if r isn't size bytes long like the rune in the request path.
+func remainingRuneBytes(r rune, size int, prefix string) [4]byte {
+	var rb [4]byte
+	if utf8.EncodeRune(rb[:], r) != size || string(rb[:len(prefix)]) != prefix {
+		return [4]byte{}
+	}
+	return shiftNRuneBytes(rb, len(prefix))
+}
+
+// matchNodePath reports whether path starts with nodePath, ignoring case.
+//
+// A node can start or end in the middle of a rune, and strings.EqualFold treats all
+// incomplete runes as equal. The part of a rune at the start of nodePath is therefore
+// compared with the rune buffer rb. A rune which is cut off at the end of nodePath is
+// checked when its remaining bytes are looked up.
+func matchNodePath(path, nodePath string, rb [4]byte) bool {
+	// Length of the incomplete rune at the start of nodePath
+	n := 0
+	if !utf8.FullRuneInString(nodePath) {
+		n = len(nodePath)
+	}
+	for n < min(len(nodePath), len(rb)) && !utf8.RuneStart(nodePath[n]) {
+		n++
+	}
+	return nodePath[:n] == string(rb[:n]) &&
+		strings.EqualFold(path[n:len(nodePath)], nodePath[n:])
+}
+
 // findCaseInsensitivePathRec recursively performs a case-insensitive path lookup.
 func (n *node) findCaseInsensitivePathRec(
 	path string,
@@ -724,7 +754,7 @@ func (n *node) findCaseInsensitivePathRec(
 	npLen := len(n.path)
 
 walk: // Outer loop for walking the tree
-	for len(path) >= npLen && (npLen == 0 || strings.EqualFold(path[1:npLen], n.path[1:])) {
+	for len(path) >= npLen && matchNodePath(path, n.path, rb) {
 		// Add common prefix to result
 		oldPath := path
 		path = path[npLen:]
@@ -775,6 +805,8 @@ walk: // Outer loop for walking the tree
 			} else {
 				// Process a new rune
 				var rv rune
+				var size int
+				var prefix string // bytes of the rune in the node path
 
 				// Find rune start.
 				// Runes are up to 4 byte long,
@@ -783,17 +815,16 @@ walk: // Outer loop for walking the tree
 				for max_ := min(npLen, 3); off < max_; off++ {
 					if i := npLen - off; utf8.RuneStart(oldPath[i]) {
 						// read rune from cached path
-						rv, _ = utf8.DecodeRuneInString(oldPath[i:])
+						rv, size = utf8.DecodeRuneInString(oldPath[i:])
+						prefix = n.path[i:]
 						break
 					}
 				}
 
-				// Calculate lowercase bytes of current rune
+				// Calculate lowercase bytes of current rune,
+				// without the already processed bytes
 				lo := unicode.ToLower(rv)
-				utf8.EncodeRune(rb[:], lo)
-
-				// Skip already processed bytes
-				rb = shiftNRuneBytes(rb, off)
+				rb = remainingRuneBytes(lo, size, prefix)
 
 				idxc := rb[0]
 				for i, c := range []byte(n.indices) {
@@ -814,8 +845,7 @@ walk: // Outer loop for walking the tree
 				// If we found no match, the same for the uppercase rune,
 				// if it differs
 				if up := unicode.ToUpper(rv); up != lo {
-					utf8.EncodeRune(rb[:], up)
-					rb = shiftNRuneBytes(rb, off)
+					rb = remainingRuneBytes(up, size, prefix)
 
 					idxc := rb[0]
 					for i, c := range []byte(n.indices) {
@@ -859,17 +889,19 @@ walk: // Outer loop for walking the tree
 				}
 			} else {
 				var rv rune
+				var size int
+				var prefix string // bytes of the rune in the node path
 				var off int
 				for max_ := min(npLen, 3); off < max_; off++ {
 					if i := npLen - off; utf8.RuneStart(oldPath[i]) {
-						rv, _ = utf8.DecodeRuneInString(oldPath[i:])
+						rv, size = utf8.DecodeRuneInString(oldPath[i:])
+						prefix = n.path[i:]
 						break
 					}
 				}
 
 				lo := unicode.ToLower(rv)
-				utf8.EncodeRune(rb[:], lo)
-				rb = shiftNRuneBytes(rb, off)
+				rb = remainingRuneBytes(lo, size, prefix)
 
 				idxc := rb[0]
 				for i, c := range []byte(n.indices) {
@@ -884,8 +916,7 @@ walk: // Outer loop for walking the tree
 				}
 
 				if up := unicode.ToUpper(rv); up != lo {
-					utf8.EncodeRune(rb[:], up)
-					rb = shiftNRuneBytes(rb, off)
+					rb = remainingRuneBytes(up, size, prefix)
 
 					idxc := rb[0]
 					for i, c := range []byte(n.indices) {
@@ -962,7 +993,7 @@ walk: // Outer loop for walking the tree
 			return ciPath
 		}
 		if len(path)+1 == npLen && n.path[len(path)] == '/' &&
-			strings.EqualFold(path[1:], n.path[1:len(path)]) && n.handlers != nil {
+			matchNodePath(path, n.path[:len(path)], rb) && n.handlers != nil {
 			return append(ciPath, n.path...)
 		}
 	}
