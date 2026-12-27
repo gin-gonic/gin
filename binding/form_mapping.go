@@ -139,6 +139,11 @@ func mapping(
 
 	if vKind == reflect.Struct {
 		tValue := value.Type()
+		// A missing upload must stay unset even if text fields match
+		// exported FileHeader fields such as Filename or Size.
+		if _, ok := setter.(*multipartRequest); ok && tValue == reflect.TypeFor[multipart.FileHeader]() {
+			return false, nil
+		}
 		if slices.Contains(parents, tValue) {
 			return false, nil
 		}

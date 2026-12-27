@@ -177,3 +177,29 @@ func TestFormMultipartBindingEmptyFilePart(t *testing.T) {
 	require.Error(t, FormMultipart.Bind(req, &required))
 	assert.Nil(t, required.File)
 }
+
+func TestFormMultipartBindingMissingFileWithMetadataFields(t *testing.T) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	require.NoError(t, mw.WriteField("Size", "42"))
+	require.NoError(t, mw.WriteField("Filename", "report.txt"))
+	require.NoError(t, mw.Close())
+
+	req, err := http.NewRequest(http.MethodPost, "/", &body)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+
+	var s struct {
+		Metadata struct {
+			Size     int
+			Filename string
+		}
+		FileValue multipart.FileHeader  `form:"file"`
+		FilePtr   *multipart.FileHeader `form:"upload"`
+	}
+	require.NoError(t, FormMultipart.Bind(req, &s))
+	assert.Equal(t, 42, s.Metadata.Size)
+	assert.Equal(t, "report.txt", s.Metadata.Filename)
+	assert.Equal(t, multipart.FileHeader{}, s.FileValue)
+	assert.Nil(t, s.FilePtr)
+}
