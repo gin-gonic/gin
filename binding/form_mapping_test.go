@@ -349,6 +349,30 @@ func TestMappingArray(t *testing.T) {
 	require.Error(t, err)
 }
 
+type upperString string
+
+func (s *upperString) UnmarshalParam(param string) error {
+	*s = upperString(strings.ToUpper(param))
+	return nil
+}
+
+func TestMappingStringSlice(t *testing.T) {
+	var dst struct {
+		Tags   []string      `form:"tag"`
+		CSV    []string      `form:"csv" collection_format:"csv"`
+		Custom []upperString `form:"tag"`
+	}
+	src := map[string][]string{"tag": {" a ", "", "b"}, "csv": {" x ,y"}}
+
+	require.NoError(t, mapForm(&dst, src))
+	assert.Equal(t, []string{" a ", "", "b"}, dst.Tags)
+	assert.Equal(t, []string{" x ", "y"}, dst.CSV)
+	assert.Equal(t, []upperString{" A ", "", "B"}, dst.Custom)
+
+	dst.Tags[0] = "changed"
+	assert.Equal(t, " a ", src["tag"][0])
+}
+
 func TestMappingCollectionFormat(t *testing.T) {
 	var s struct {
 		SliceMulti []int  `form:"slice_multi" collection_format:"multi"`
