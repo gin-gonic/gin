@@ -360,7 +360,7 @@ func setByForm(
 			// a custom parser also keep their old behavior and still
 			// receive the empty value, as does time.Duration.
 			if !opt.isDefaultExists && field.Type != nil &&
-				field.Type.Kind() == reflect.Ptr && !isDuration(value) &&
+				field.Type.Kind() == reflect.Pointer && !isDuration(value) &&
 				!hasCustomParser(value, opt) {
 				switch value.Kind() {
 				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
@@ -575,7 +575,7 @@ func setSlice(vals []string, value reflect.Value, field reflect.StructField, opt
 }
 
 func isDuration(value reflect.Value) bool {
-	return value.Type() == reflect.TypeOf(time.Duration(0))
+	return value.Type() == reflect.TypeFor[time.Duration]()
 }
 
 func setTimeDuration(val string, value reflect.Value) error {

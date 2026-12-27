@@ -206,7 +206,7 @@ func TestMappingEmptyValueLeavesPointerFieldsNil(t *testing.T) {
 	// Strings keep their previous behavior: a present but empty value
 	// still produces a pointer to "".
 	require.NotNil(t, s.Name)
-	assert.Equal(t, "", *s.Name)
+	assert.Empty(t, *s.Name)
 	// Plain fields keep their previous behavior too: an empty value
 	// resets a populated field to its zero value.
 	assert.Equal(t, 0, s.Plain)
