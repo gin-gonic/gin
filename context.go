@@ -264,8 +264,16 @@ func (c *Context) Error(err error) *Error {
 		panic("err is nil")
 	}
 
-	parsedError, ok := errors.AsType[*Error](err)
-	if !ok {
+	var parsedError *Error
+	if directError, ok := err.(*Error); ok {
+		parsedError = directError
+	} else if wrappedError, ok := errors.AsType[*Error](err); ok {
+		parsedError = &Error{
+			Err:  err,
+			Type: wrappedError.Type,
+			Meta: wrappedError.Meta,
+		}
+	} else {
 		parsedError = &Error{
 			Err:  err,
 			Type: ErrorTypePrivate,

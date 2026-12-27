@@ -2304,6 +2304,25 @@ func TestContextError(t *testing.T) {
 	c.Error(nil)
 }
 
+func TestContextErrorWrappedGinError(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+
+	innerErr := &Error{
+		Err:  errors.New("record not found"),
+		Type: ErrorTypePublic,
+		Meta: "user-lookup",
+	}
+	wrappedErr := fmt.Errorf("load user 42: %w", innerErr)
+
+	stored := c.Error(wrappedErr)
+	assert.Len(t, c.Errors, 1)
+	assert.Equal(t, "load user 42: record not found", stored.Error())
+	assert.Equal(t, wrappedErr, stored.Err)
+	assert.Equal(t, ErrorTypePublic, stored.Type)
+	assert.Equal(t, "user-lookup", stored.Meta)
+	assert.ErrorIs(t, stored, innerErr)
+}
+
 func TestContextTypedError(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.Error(errors.New("externo 0")).SetType(ErrorTypePublic)
