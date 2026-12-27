@@ -141,7 +141,7 @@ func mapping(
 		tValue := value.Type()
 		// A missing upload must stay unset even if text fields match
 		// exported FileHeader fields such as Filename or Size.
-		if _, ok := setter.(*multipartRequest); ok && tValue == reflect.TypeFor[multipart.FileHeader]() {
+		if _, ok := setter.(*multipartRequest); ok && isFileHeaderType(tValue) {
 			return false, nil
 		}
 		if slices.Contains(parents, tValue) {
