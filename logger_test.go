@@ -179,6 +179,35 @@ func TestLoggerWithFormatter(t *testing.T) {
 	assert.Contains(t, buffer.String(), "a=100")
 }
 
+func TestLoggerBodySize(t *testing.T) {
+	var sizes []int
+	logger := LoggerWithFormatter(func(param LogFormatterParams) string {
+		sizes = append(sizes, param.BodySize)
+		return ""
+	})
+
+	router := New()
+	router.GET("/status", func(c *Context) {
+		c.Next()
+		// Logging must not commit the response before outer middleware returns.
+		assert.False(t, c.Writer.Written())
+	}, logger, func(c *Context) {
+		c.Status(http.StatusNoContent)
+	})
+	router.GET("/explicit", logger, func(c *Context) {
+		c.Status(http.StatusNoContent)
+		c.Writer.WriteHeaderNow()
+	})
+	router.GET("/body", logger, func(c *Context) {
+		c.String(http.StatusOK, "gin")
+	})
+
+	PerformRequest(router, http.MethodGet, "/status")
+	PerformRequest(router, http.MethodGet, "/explicit")
+	PerformRequest(router, http.MethodGet, "/body")
+	assert.Equal(t, []int{0, 0, 3}, sizes)
+}
+
 func TestLoggerWithConfigFormatting(t *testing.T) {
 	var gotParam LogFormatterParams
 	var gotKeys map[any]any
@@ -223,6 +252,7 @@ func TestLoggerWithConfigFormatting(t *testing.T) {
 	assert.NotNil(t, gotParam.Request)
 	assert.NotEmpty(t, gotParam.TimeStamp)
 	assert.Equal(t, 200, gotParam.StatusCode)
+	assert.Zero(t, gotParam.BodySize)
 	assert.NotEmpty(t, gotParam.Latency)
 	assert.Equal(t, "20.20.20.20", gotParam.ClientIP)
 	assert.Equal(t, http.MethodGet, gotParam.Method)
