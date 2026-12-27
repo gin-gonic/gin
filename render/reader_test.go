@@ -23,6 +23,33 @@ func TestReaderRenderNoHeaders(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestReaderRenderContentLengthPrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		length int64
+		preset string
+		want   string
+	}{
+		{"explicit length", 5, "", "5"},
+		{"unknown length", -1, "", "3"},
+		{"writer header", 5, "7", "7"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			if tc.preset != "" {
+				w.Header().Set("Content-Length", tc.preset)
+			}
+			r := Reader{
+				ContentLength: tc.length,
+				Reader:        strings.NewReader("hello"),
+				Headers:       map[string]string{"content-length": "3"},
+			}
+			require.NoError(t, r.Render(w))
+			require.Equal(t, tc.want, w.Header().Get("Content-Length"))
+		})
+	}
+}
+
 func TestReaderRenderDoesNotMutateHeaders(t *testing.T) {
 	headers := map[string]string{"Cache-Control": "public"}
 	r := Reader{
