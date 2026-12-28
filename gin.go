@@ -474,25 +474,32 @@ func (engine *Engine) addRoute(method, path string, handlers HandlersChain) {
 // Routes returns a slice of registered routes, including some useful information, such as:
 // the http method, path, and the handler name.
 func (engine *Engine) Routes() (routes RoutesInfo) {
+	// Each registration increments the priority of its method's root.
+	count := 0
 	for _, tree := range engine.trees {
-		routes = iterate("", tree.method, routes, tree.root)
+		count += int(tree.root.priority)
+	}
+	if count > 0 {
+		routes = make(RoutesInfo, 0, count)
+	}
+	for _, tree := range engine.trees {
+		routes = iterate(tree.method, routes, tree.root)
 	}
 	return routes
 }
 
-func iterate(path, method string, routes RoutesInfo, root *node) RoutesInfo {
-	path += root.path
+func iterate(method string, routes RoutesInfo, root *node) RoutesInfo {
 	if len(root.handlers) > 0 {
 		handlerFunc := root.handlers.Last()
 		routes = append(routes, RouteInfo{
 			Method:      method,
-			Path:        path,
+			Path:        root.fullPath,
 			Handler:     nameOfFunction(handlerFunc),
 			HandlerFunc: handlerFunc,
 		})
 	}
 	for _, child := range root.children {
-		routes = iterate(path, method, routes, child)
+		routes = iterate(method, routes, child)
 	}
 	return routes
 }
