@@ -1097,6 +1097,28 @@ func TestContextMapKeyCollisions(t *testing.T) {
 	require.Empty(t, got)
 }
 
+func TestContextPostFormMapEmptyValues(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/",
+		strings.NewReader("filter[price]=10&filter[nested][value]=ok"))
+	c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+
+	// Populate formCache before simulating middleware that strips form values.
+	require.Equal(t, map[string]string{"price": "10", "nested": "ok"}, c.PostFormMap("filter"))
+
+	c.Request.PostForm["filter[price]"] = []string{}
+	c.Request.PostForm["filter[nested][value]"] = []string{}
+	got, ok := c.GetPostFormMap("filter")
+	require.False(t, ok)
+	require.Empty(t, got)
+
+	// An empty exact key must not hide a nested value with the same subkey.
+	c.Request.PostForm["filter[price][max]"] = []string{"50"}
+	got, ok = c.GetPostFormMap("filter")
+	require.True(t, ok)
+	require.Equal(t, map[string]string{"price": "50"}, got)
+}
+
 func TestContextPostFormQueryMethod(t *testing.T) {
 	newContext := func() *Context {
 		c, _ := CreateTestContext(httptest.NewRecorder())
@@ -4328,6 +4350,31 @@ func TestGetMapFromFormData(t *testing.T) {
 				"b": "3.14",
 			},
 			found: true,
+		},
+		{
+			name: "Empty slices are skipped",
+			data: map[string][]string{
+				"ids[empty]":         {},
+				"ids[nested][empty]": {},
+				"ids[a]":             {"hi"},
+				"ids[b][nested]":     {"3.14"},
+			},
+			key: "ids",
+			expected: map[string]string{
+				"a": "hi",
+				"b": "3.14",
+			},
+			found: true,
+		},
+		{
+			name: "Only empty slices",
+			data: map[string][]string{
+				"ids[exact]":         {},
+				"ids[nested][empty]": {},
+			},
+			key:      "ids",
+			expected: map[string]string{},
+			found:    false,
 		},
 	}
 

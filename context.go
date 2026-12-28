@@ -683,6 +683,9 @@ func getMapFromFormData(m map[string][]string, key string) (map[string]string, b
 	keyLen := len(key)
 
 	for k, v := range m {
+		if len(v) == 0 {
+			continue
+		}
 		if len(k) < keyLen+3 { // key + "[" + at least one char + "]"
 			continue
 		}
