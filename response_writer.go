@@ -30,16 +30,33 @@ type ResponseWriter interface {
 	Status() int
 
 	// Size returns the number of bytes already written into the response http body.
-	// See Written()
+	// It returns -1 until headers are written (see WriteHeaderNow and Written).
 	Size() int
 
 	// WriteString writes the string into the response body.
 	WriteString(string) (int, error)
 
-	// Written returns true if the response body was already written.
+	// Written returns true if the response headers or body have already been written.
+	// Calling WriteHeader (or Context.Status) alone only buffers the status code and
+	// leaves Written() false until WriteHeaderNow, Write, WriteString, Flush, or
+	// Hijack (when supported) is called.
 	Written() bool
 
-	// WriteHeaderNow forces to write the http header (status code + headers).
+	// WriteHeaderNow immediately writes the buffered status code and headers to the
+	// underlying http.ResponseWriter and marks the writer as written (Size() becomes
+	// 0, Written() becomes true). Subsequent calls are no-ops.
+	//
+	// Unlike net/http's http.ResponseWriter.WriteHeader, Gin's WriteHeader only
+	// buffers the status code so middleware and handlers can override it before the
+	// response is committed. Normal Gin handlers do not need to call WriteHeaderNow
+	// because Gin calls it automatically when writing a body (Write/WriteString),
+	// flushing, calling AbortWithStatus, rendering a no-body status, redirecting, or
+	// after the handler chain finishes in Engine.ServeHTTP.
+	//
+	// Call WriteHeaderNow explicitly when headers must be sent immediately before the
+	// handler returns, such as for empty responses in middleware, libraries that
+	// interact directly with the underlying http.ResponseWriter (e.g. WebSocket
+	// upgrades), or unit tests using CreateTestContext (see its doc comment).
 	WriteHeaderNow()
 
 	// Pusher get the http.Pusher for server push
@@ -64,6 +81,12 @@ func (w *responseWriter) reset(writer http.ResponseWriter) {
 	w.status = defaultStatus
 }
 
+// WriteHeader buffers the HTTP status code without immediately writing headers to
+// the underlying http.ResponseWriter or setting size to 0 (so Written stays false).
+// This deviates from net/http so middleware, handlers, and error paths can override
+// the status before headers are committed. Non-positive codes are ignored, and
+// attempts to change the status after Written() is true only log a warning. See
+// WriteHeaderNow to flush headers.
 func (w *responseWriter) WriteHeader(code int) {
 	if code > 0 && w.status != code {
 		if w.Written() {
@@ -78,6 +101,9 @@ func (w *responseWriter) WriteHeader(code int) {
 	}
 }
 
+// WriteHeaderNow commits the buffered status code and headers to the underlying
+// http.ResponseWriter if not already written, setting size to 0 so Written() returns
+// true. See ResponseWriter.WriteHeaderNow for when callers should invoke it directly.
 func (w *responseWriter) WriteHeaderNow() {
 	if !w.Written() {
 		w.size = 0
