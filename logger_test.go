@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func init() {
@@ -206,6 +208,27 @@ func TestLoggerBodySize(t *testing.T) {
 	PerformRequest(router, http.MethodGet, "/explicit")
 	PerformRequest(router, http.MethodGet, "/body")
 	assert.Equal(t, []int{0, 0, 3}, sizes)
+}
+
+func TestLoggerBodySizeAfterHijack(t *testing.T) {
+	size := noWritten
+	router := New()
+	router.Use(LoggerWithFormatter(func(param LogFormatterParams) string {
+		size = param.BodySize
+		return ""
+	}))
+	router.GET("/", func(c *Context) {
+		assert.Equal(t, noWritten, c.Writer.Size())
+		_, _, err := c.Writer.Hijack()
+		require.NoError(t, err)
+		// Hijack already marks the writer as written before the logger runs.
+		assert.Zero(t, c.Writer.Size())
+	})
+
+	w := &mockHijacker{ResponseRecorder: httptest.NewRecorder()}
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	assert.True(t, w.hijacked)
+	assert.Zero(t, size)
 }
 
 func TestLoggerWithConfigFormatting(t *testing.T) {
