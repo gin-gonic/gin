@@ -179,6 +179,29 @@ func TestLoggerWithFormatter(t *testing.T) {
 	assert.Contains(t, buffer.String(), "a=100")
 }
 
+func TestLoggerWithFormatterBodySize(t *testing.T) {
+	var gotParam LogFormatterParams
+	router := New()
+	router.Use(LoggerWithFormatter(func(param LogFormatterParams) string {
+		gotParam = param
+		return ""
+	}))
+	router.GET("/empty", func(c *Context) {
+		c.Status(http.StatusNoContent)
+	})
+	router.GET("/text", func(c *Context) {
+		c.String(http.StatusOK, "hello")
+	})
+
+	PerformRequest(router, http.MethodGet, "/empty")
+	assert.Equal(t, http.StatusNoContent, gotParam.StatusCode)
+	assert.Equal(t, 0, gotParam.BodySize)
+
+	PerformRequest(router, http.MethodGet, "/text")
+	assert.Equal(t, http.StatusOK, gotParam.StatusCode)
+	assert.Equal(t, 5, gotParam.BodySize)
+}
+
 func TestLoggerWithConfigFormatting(t *testing.T) {
 	var gotParam LogFormatterParams
 	var gotKeys map[any]any

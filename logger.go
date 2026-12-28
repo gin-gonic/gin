@@ -343,7 +343,7 @@ func LoggerWithConfig(conf LoggerConfig) HandlerFunc {
 		param.StatusCode = c.Writer.Status()
 		param.ErrorMessage = c.Errors.ByType(ErrorTypePrivate).String()
 
-		param.BodySize = c.Writer.Size()
+		param.BodySize = max(0, c.Writer.Size())
 
 		if raw != "" && !conf.SkipQueryString {
 			path = path + "?" + raw
