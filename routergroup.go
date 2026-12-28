@@ -188,7 +188,11 @@ func (group *RouterGroup) Any(relativePath string, handlers ...HandlerFunc) IRou
 }
 
 // Match registers a route that matches the specified methods that you declared.
-func (group *RouterGroup) Match(methods []string, relativePath string, handlers ...HandlerFunc) IRoutes {
+func (group *RouterGroup) Match(
+	methods []string,
+	relativePath string,
+	handlers ...HandlerFunc,
+) IRoutes {
 	for _, method := range methods {
 		group.handle(method, relativePath, handlers)
 	}
@@ -254,7 +258,8 @@ func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileS
 	fileServer := http.StripPrefix(absolutePath, http.FileServer(fs))
 
 	return func(c *Context) {
-		if _, noListing := fs.(*OnlyFilesFS); noListing {
+		switch fs.(type) {
+		case OnlyFilesFS, *OnlyFilesFS:
 			c.Writer.WriteHeader(http.StatusNotFound)
 		}
 

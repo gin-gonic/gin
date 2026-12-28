@@ -73,19 +73,33 @@ func (r HTMLDebug) Instance(name string, data any) Render {
 
 func (r HTMLDebug) loadTemplate() *template.Template {
 	if r.FuncMap == nil {
-		r.FuncMap = template.FuncMap{}
+		r.FuncMap = template.FuncMap{} //nolint:revive // intentional: default applies to this call only
 	}
 	if len(r.Files) > 0 {
-		return template.Must(template.New("").Delims(r.Delims.Left, r.Delims.Right).Funcs(r.FuncMap).ParseFiles(r.Files...))
+		return template.Must(
+			template.New("").
+				Delims(r.Delims.Left, r.Delims.Right).
+				Funcs(r.FuncMap).
+				ParseFiles(r.Files...),
+		)
 	}
 	if r.Glob != "" {
-		return template.Must(template.New("").Delims(r.Delims.Left, r.Delims.Right).Funcs(r.FuncMap).ParseGlob(r.Glob))
+		return template.Must(
+			template.New("").
+				Delims(r.Delims.Left, r.Delims.Right).
+				Funcs(r.FuncMap).
+				ParseGlob(r.Glob),
+		)
 	}
 	if r.FileSystem != nil && len(r.Patterns) > 0 {
-		return template.Must(template.New("").Delims(r.Delims.Left, r.Delims.Right).Funcs(r.FuncMap).ParseFS(
-			fs.FileSystem{FileSystem: r.FileSystem}, r.Patterns...))
+		return template.Must(
+			template.New("").Delims(r.Delims.Left, r.Delims.Right).Funcs(r.FuncMap).ParseFS(
+				fs.FileSystem{FileSystem: r.FileSystem}, r.Patterns...),
+		)
 	}
-	panic("the HTML debug render was created without files or glob pattern or file system with patterns")
+	panic(
+		"the HTML debug render was created without files or glob pattern or file system with patterns",
+	)
 }
 
 // Render (HTML) executes template and writes its result with custom ContentType for response.

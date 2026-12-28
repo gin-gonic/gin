@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin/internal/bytesconv"
 )
@@ -34,7 +35,10 @@ func (a authPairs) searchCredential(authValue string) (string, bool) {
 		return "", false
 	}
 	for _, pair := range a {
-		if subtle.ConstantTimeCompare(bytesconv.StringToBytes(pair.value), bytesconv.StringToBytes(authValue)) == 1 {
+		if subtle.ConstantTimeCompare(
+			bytesconv.StringToBytes(pair.value),
+			bytesconv.StringToBytes(authValue),
+		) == 1 {
 			return pair.user, true
 		}
 	}
@@ -79,6 +83,7 @@ func processAccounts(accounts Accounts) authPairs {
 	pairs := make(authPairs, 0, length)
 	for user, password := range accounts {
 		assert1(user != "", "User can not be empty")
+		assert1(!strings.ContainsRune(user, ':'), "User can not contain a colon")
 		value := authorizationHeader(user, password)
 		pairs = append(pairs, authPair{
 			value: value,
