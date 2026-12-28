@@ -25,6 +25,23 @@ var (
 	)
 )
 
+// mapMultipartForm maps the parsed multipart form of req onto ptr. A map
+// receives the form values, as with the other form bindings.
+func mapMultipartForm(ptr any, req *http.Request) error {
+	value := reflect.ValueOf(ptr)
+	if value.Kind() == reflect.Pointer {
+		value = value.Elem()
+	}
+	if value.Kind() == reflect.Map && value.Type().Key().Kind() == reflect.String {
+		if value.IsNil() && value.CanSet() {
+			value.Set(reflect.MakeMap(value.Type()))
+		}
+		return mapForm(ptr, req.MultipartForm.Value)
+	}
+
+	return mappingByPtr(ptr, (*multipartRequest)(req), "form")
+}
+
 // TrySet tries to set a value by the multipart request with the binding a form file
 func (r *multipartRequest) TrySet(
 	value reflect.Value,

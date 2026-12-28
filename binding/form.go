@@ -61,7 +61,7 @@ func (formMultipartBinding) Bind(req *http.Request, obj any) error {
 	if err := querybody.ParseMultipartForm(req, defaultMemory); err != nil {
 		return err
 	}
-	if err := mappingByPtr(obj, (*multipartRequest)(req), "form"); err != nil {
+	if err := mapMultipartForm(obj, req); err != nil {
 		return err
 	}
 
