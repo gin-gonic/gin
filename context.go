@@ -1142,13 +1142,13 @@ func (c *Context) requestHeader(key string) string {
 /******** RESPONSE RENDERING ********/
 /************************************/
 
-// bodyAllowedForStatus is a copy of http.bodyAllowedForStatus non-exported function.
-// Uses http.StatusContinue constant for better code clarity.
+// bodyAllowedForStatus follows net/http and also skips rendering content for
+// 205 Reset Content (RFC 9110, Section 15.3.6).
 func bodyAllowedForStatus(status int) bool {
 	switch {
 	case status >= http.StatusContinue && status < http.StatusOK:
 		return false
-	case status == http.StatusNoContent:
+	case status == http.StatusNoContent, status == http.StatusResetContent:
 		return false
 	case status == http.StatusNotModified:
 		return false
