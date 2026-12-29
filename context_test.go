@@ -1995,6 +1995,23 @@ func TestContextNegotiationWithJSON(t *testing.T) {
 	assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
 }
 
+func TestContextNegotiationWithRepeatedAccept(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	c.Request.Header.Add("Accept", MIMEHTML)
+	c.Request.Header.Add("Accept", "text/plain, application/json")
+
+	c.Negotiate(http.StatusOK, Negotiate{
+		Offered: []string{MIMEJSON},
+		Data:    H{"ok": true},
+	})
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"ok":true}`, w.Body.String())
+	assert.Equal(t, []string{MIMEHTML, MIMEPlain, MIMEJSON}, c.Accepted)
+}
+
 func TestContextNegotiationWithXML(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
