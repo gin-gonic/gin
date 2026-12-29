@@ -772,6 +772,27 @@ func TestContextCopyCopiesErrors(t *testing.T) {
 	assert.Len(t, cp.Errors, 3)
 }
 
+func TestContextCopyIsolatesErrorFields(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	cause := errors.New("invalid input")
+	original := c.Error(cause).SetMeta("initial")
+	c.Errors = append(c.Errors, nil)
+
+	cp := c.Copy()
+	require.Len(t, cp.Errors, 2)
+	assert.Nil(t, cp.Errors[1])
+	copied := cp.Errors[0]
+
+	original.SetType(ErrorTypePublic).SetMeta("updated")
+	assert.Equal(t, ErrorTypePrivate, copied.Type)
+	assert.Equal(t, "initial", copied.Meta)
+	assert.ErrorIs(t, copied, cause)
+
+	copied.SetType(ErrorTypeBind).SetMeta("copy")
+	assert.Equal(t, ErrorTypePublic, original.Type)
+	assert.Equal(t, "updated", original.Meta)
+}
+
 func TestContextCopyCopiesAccepted(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
