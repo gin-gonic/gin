@@ -23,6 +23,8 @@ var (
 	ErrMultiFileHeaderLenInvalid = errors.New(
 		"unsupported len of array for []*multipart.FileHeader",
 	)
+
+	errNilMap = errors.New("can not bind into a nil map, pass a pointer to it")
 )
 
 // mapMultipartForm maps the parsed multipart form of req onto ptr. A map
@@ -33,7 +35,10 @@ func mapMultipartForm(ptr any, req *http.Request) error {
 		value = value.Elem()
 	}
 	if value.Kind() == reflect.Map && value.Type().Key().Kind() == reflect.String {
-		if value.IsNil() && value.CanSet() {
+		if value.IsNil() {
+			if !value.CanSet() {
+				return errNilMap
+			}
 			value.Set(reflect.MakeMap(value.Type()))
 		}
 		return mapForm(ptr, req.MultipartForm.Value)

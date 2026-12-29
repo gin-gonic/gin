@@ -836,6 +836,10 @@ func TestBindingFormMultipartToMap(t *testing.T) {
 	require.NoError(t, b.Bind(newRequest(t), &objNil))
 	assert.Equal(t, map[string]string{"foo": "bar", "hello": "world"}, objNil)
 
+	// A nil map passed by value can not be filled
+	var objNilByValue map[string]string
+	require.ErrorIs(t, b.Bind(newRequest(t), objNilByValue), errNilMap)
+
 	objInvalid := make(map[string]int)
 	require.ErrorIs(t, b.Bind(newRequest(t), &objInvalid), ErrConvertToMapString)
 }
