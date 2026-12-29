@@ -96,6 +96,74 @@ func TestOnlyFilesFS_Open_hidesDirectoriesWithoutIndex(t *testing.T) {
 	assert.Equal(t, "index", w.Body.String())
 }
 
+func TestOnlyFilesFS_Open_hidesDirectoryWithIndexDirectory(t *testing.T) {
+	root := t.TempDir()
+	indexDir := filepath.Join(root, "leak", "index.html")
+	require.NoError(t, os.MkdirAll(indexDir, 0o755))
+
+	fs := Dir(root, false)
+
+	f, err := fs.Open("/leak")
+	require.ErrorIs(t, err, os.ErrNotExist)
+	assert.Nil(t, f)
+
+	handler := http.FileServer(fs)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/leak/", nil))
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+type stubFile struct {
+	info    os.FileInfo
+	statErr error
+	closed  bool
+}
+
+func (f *stubFile) Close() error                       { f.closed = true; return nil }
+func (f *stubFile) Read(_ []byte) (int, error)         { return 0, io.EOF }
+func (f *stubFile) Seek(_ int64, _ int) (int64, error) { return 0, nil }
+func (f *stubFile) Readdir(_ int) ([]os.FileInfo, error) {
+	return nil, nil
+}
+func (f *stubFile) Stat() (os.FileInfo, error) { return f.info, f.statErr }
+
+func TestOnlyFilesFS_Open_closesFilesWhenIndexIsNotRegular(t *testing.T) {
+	dirInfo, err := os.Stat(t.TempDir())
+	require.NoError(t, err)
+
+	cases := []struct {
+		name       string
+		indexInfo  os.FileInfo
+		indexError error
+	}{
+		{name: "index is directory", indexInfo: dirInfo},
+		{name: "index stat fails", indexError: errors.New("stat")},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := &stubFile{info: dirInfo}
+			index := &stubFile{info: tc.indexInfo, statErr: tc.indexError}
+			mockFS := &mockFileSystem{
+				open: func(name string) (http.File, error) {
+					if name == "/dir/index.html" {
+						return index, nil
+					}
+					return dir, nil
+				},
+			}
+			fs := &OnlyFilesFS{FileSystem: mockFS}
+
+			f, err := fs.Open("/dir")
+
+			require.ErrorIs(t, err, os.ErrNotExist)
+			assert.Nil(t, f)
+			assert.True(t, dir.closed)
+			assert.True(t, index.closed)
+		})
+	}
+}
+
 func TestDir_listDirectory(t *testing.T) {
 	testRoot := "foo"
 	fs := Dir(testRoot, true)
@@ -119,6 +187,8 @@ func TestStaticFSOnlyFilesFS(t *testing.T) {
 	withoutIndex := filepath.Join(dir, "secret")
 	require.NoError(t, os.Mkdir(withoutIndex, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(withoutIndex, "data.txt"), []byte("x"), 0o600))
+	indexDir := filepath.Join(dir, "indexdir", "index.html")
+	require.NoError(t, os.MkdirAll(indexDir, 0o700))
 
 	cases := []struct {
 		name string
@@ -154,6 +224,9 @@ func TestStaticFSOnlyFilesFS(t *testing.T) {
 			w = PerformRequest(router, http.MethodGet, "/assets/secret/")
 			assert.Equal(t, http.StatusNotFound, w.Code)
 			assert.NotContains(t, w.Body.String(), "data.txt")
+
+			w = PerformRequest(router, http.MethodGet, "/assets/indexdir/")
+			assert.Equal(t, http.StatusNotFound, w.Code)
 		})
 	}
 }

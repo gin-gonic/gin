@@ -17,8 +17,9 @@ type OnlyFilesFS struct {
 }
 
 // Open passes `Open` to the upstream implementation without `Readdir` functionality.
-// Directories without an index.html are reported as not found so that disabling
-// directory listing does not reveal which directories exist.
+// Directories without an index.html file, or whose index.html is a directory, are
+// reported as not found so that disabling directory listing does not reveal which
+// directories exist.
 func (o OnlyFilesFS) Open(name string) (http.File, error) {
 	f, err := o.FileSystem.Open(name)
 	if err != nil {
@@ -32,7 +33,12 @@ func (o OnlyFilesFS) Open(name string) (http.File, error) {
 			_ = f.Close()
 			return nil, os.ErrNotExist
 		}
+		indexInfo, statErr := indexFile.Stat()
 		_ = indexFile.Close()
+		if statErr != nil || indexInfo.IsDir() {
+			_ = f.Close()
+			return nil, os.ErrNotExist
+		}
 	}
 
 	return neutralizedReaddirFile{f}, nil
