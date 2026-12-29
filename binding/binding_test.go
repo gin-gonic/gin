@@ -176,6 +176,9 @@ func TestBindingDefault(t *testing.T) {
 
 	assert.Equal(t, BSON, Default(http.MethodPost, MIMEBSON))
 	assert.Equal(t, BSON, Default(http.MethodPut, MIMEBSON))
+
+	assert.Equal(t, Plain, Default(http.MethodPost, MIMEPlain))
+	assert.Equal(t, Plain, Default(http.MethodPut, MIMEPlain))
 }
 
 func TestBindingJSONNilBody(t *testing.T) {
