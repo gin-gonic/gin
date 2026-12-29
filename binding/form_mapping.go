@@ -156,6 +156,13 @@ func mapping(
 			}
 			isSet = isSet || ok
 		}
+		// Keep promoted fields first. An explicit name can supply a whole
+		// embedded value when none of its fields were bound.
+		if !isSet && field.Anonymous && field.IsExported() {
+			if name, _ := head(field.Tag.Get(tag), ","); name != "" {
+				return tryToSetValue(value, field, setter, tag)
+			}
+		}
 		return isSet, nil
 	}
 	return false, nil
