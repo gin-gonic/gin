@@ -786,7 +786,7 @@ func TestContextCopyIsolatesErrorFields(t *testing.T) {
 	original.SetType(ErrorTypePublic).SetMeta("updated")
 	assert.Equal(t, ErrorTypePrivate, copied.Type)
 	assert.Equal(t, "initial", copied.Meta)
-	assert.ErrorIs(t, copied, cause)
+	require.ErrorIs(t, copied, cause)
 
 	copied.SetType(ErrorTypeBind).SetMeta("copy")
 	assert.Equal(t, ErrorTypePublic, original.Type)
