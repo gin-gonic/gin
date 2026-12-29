@@ -33,7 +33,10 @@ func (r Reader) Render(w http.ResponseWriter) (err error) {
 		r.Headers = headers //nolint:revive // intentional: local copy consumed by writeHeaders below
 	}
 	r.writeHeaders(w)
-	_, err = io.Copy(w, r.Reader)
+	n, err := io.Copy(w, r.Reader)
+	if err == nil && n < r.ContentLength {
+		return io.ErrUnexpectedEOF
+	}
 	return err
 }
 

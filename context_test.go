@@ -3549,6 +3549,18 @@ func TestContextGetRawDataNilBody(t *testing.T) {
 	assert.Equal(t, "cannot read nil body", err.Error())
 }
 
+func TestContextDataFromReaderShortBody(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+
+	c.DataFromReader(http.StatusOK, 10, "application/octet-stream", strings.NewReader("part"), nil)
+
+	assert.Equal(t, "part", w.Body.String())
+	require.Len(t, c.Errors, 1)
+	assert.ErrorIs(t, c.Errors.Last().Err, io.ErrUnexpectedEOF)
+	assert.True(t, c.IsAborted())
+}
+
 func TestContextRenderDataFromReader(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
