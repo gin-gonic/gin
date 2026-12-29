@@ -7,6 +7,7 @@ package gin
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -88,7 +89,11 @@ func TestFilterFlags(t *testing.T) {
 }
 
 func TestFunctionName(t *testing.T) {
-	assert.Regexp(t, `^(.*/vendor/)?github.com/gin-gonic/gin.somefunction$`, nameOfFunction(somefunction))
+	assert.Regexp(
+		t,
+		`^(.*/vendor/)?github.com/gin-gonic/gin.somefunction$`,
+		nameOfFunction(somefunction),
+	)
 }
 
 func somefunction() {
@@ -157,17 +162,40 @@ func TestMarshalXMLforHSuccess(t *testing.T) {
 	assert.Contains(t, string(data), "<key2>123</key2>")
 }
 
+// errXMLWriter always fails, to exercise encoder write-error paths.
+type errXMLWriter struct{}
+
+func (errXMLWriter) Write(_ []byte) (int, error) { return 0, errors.New("write failed") }
+
+// TestMarshalXMLEncodeTokenError covers the branch where the opening
+// EncodeToken(start) fails. xml.Encoder buffers its output, so the failing
+// writer is only reached once the buffer overflows; we prime it with a large
+// token first, which puts the encoder into an error state. MarshalXML's very
+// first EncodeToken then returns that cached write error.
+func TestMarshalXMLEncodeTokenError(t *testing.T) {
+	enc := xml.NewEncoder(errXMLWriter{})
+
+	// Overflow the encoder's internal buffer so it flushes to the failing
+	// writer and latches the error.
+	require.Error(t, enc.EncodeToken(xml.CharData(bytes.Repeat([]byte("a"), 8192))))
+
+	err := H{"key": "value"}.MarshalXML(enc, xml.StartElement{})
+	assert.Error(t, err)
+}
+
 func TestIsASCII(t *testing.T) {
 	assert.True(t, isASCII("test"))
 	assert.False(t, isASCII("🧡💛💚💙💜"))
 }
 
 func TestSafeInt8(t *testing.T) {
+	assert.Equal(t, int8(0), safeInt8(0))
 	assert.Equal(t, int8(100), safeInt8(100))
 	assert.Equal(t, int8(math.MaxInt8), safeInt8(int(math.MaxInt8)+123))
 }
 
 func TestSafeUint16(t *testing.T) {
+	assert.Equal(t, uint16(0), safeUint16(0))
 	assert.Equal(t, uint16(100), safeUint16(100))
 	assert.Equal(t, uint16(math.MaxUint16), safeUint16(int(math.MaxUint16)+123))
 }

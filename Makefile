@@ -10,23 +10,12 @@ TESTTAGS ?= ""
 .PHONY: test
 # Run tests to verify code functionality.
 test:
-	echo "mode: count" > coverage.out
+	echo "mode: atomic" > coverage.out
 	for d in $(TESTFOLDER); do \
 		if [ -n "$(TESTTAGS)" ]; then \
-			$(GO) test $(TESTTAGS) -v -covermode=count -coverprofile=profile.out $$d > tmp.out; \
+			$(GO) test $(TESTTAGS) -v -covermode=atomic -coverprofile=profile.out $$d || exit 1; \
 		else \
-			$(GO) test -v -covermode=count -coverprofile=profile.out $$d > tmp.out; \
-		fi; \
-		cat tmp.out; \
-		if grep -q "^--- FAIL" tmp.out; then \
-			rm tmp.out; \
-			exit 1; \
-		elif grep -q "build failed" tmp.out; then \
-			rm tmp.out; \
-			exit 1; \
-		elif grep -q "setup failed" tmp.out; then \
-			rm tmp.out; \
-			exit 1; \
+			$(GO) test -v -covermode=atomic -coverprofile=profile.out $$d || exit 1; \
 		fi; \
 		if [ -f profile.out ]; then \
 			cat profile.out | grep -v "mode:" >> coverage.out; \

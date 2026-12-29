@@ -20,29 +20,58 @@ var (
 	ErrMultiFileHeader = errors.New("unsupported field type for multipart.FileHeader")
 
 	// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid
-	ErrMultiFileHeaderLenInvalid = errors.New("unsupported len of array for []*multipart.FileHeader")
+	ErrMultiFileHeaderLenInvalid = errors.New(
+		"unsupported len of array for []*multipart.FileHeader",
+	)
 )
 
 // TrySet tries to set a value by the multipart request with the binding a form file
-func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {
+func (r *multipartRequest) TrySet(
+	value reflect.Value,
+	field reflect.StructField,
+	key string,
+	opt setOptions,
+) (bool, error) {
 	if files := r.MultipartForm.File[key]; len(files) != 0 {
 		return setByMultipartFormFile(value, field, files)
+	}
+
+	// A file input submitted without a selected file arrives as a part with an
+	// empty filename, which mime/multipart stores as a form value instead of a
+	// file. Do not turn that value into an empty FileHeader: leave the field
+	// unset, as if the part were missing.
+	if isFileHeaderType(value.Type()) {
+		return false, nil
 	}
 
 	return setByForm(value, field, r.MultipartForm.Value, key, opt)
 }
 
-func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {
+// isFileHeaderType reports whether t is multipart.FileHeader, a pointer to it,
+// or a slice or array of either.
+func isFileHeaderType(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+		return isFileHeaderType(t.Elem())
+	}
+	return t == reflect.TypeFor[multipart.FileHeader]()
+}
+
+func setByMultipartFormFile(
+	value reflect.Value,
+	field reflect.StructField,
+	files []*multipart.FileHeader,
+) (isSet bool, err error) {
 	switch value.Kind() {
-	case reflect.Ptr:
-		switch value.Interface().(type) {
-		case *multipart.FileHeader:
+	case reflect.Pointer:
+		if _, ok := reflect.TypeAssert[*multipart.FileHeader](value); ok {
 			value.Set(reflect.ValueOf(files[0]))
 			return true, nil
 		}
 	case reflect.Struct:
-		switch value.Interface().(type) {
-		case multipart.FileHeader:
+		if _, ok := reflect.TypeAssert[multipart.FileHeader](value); ok {
 			value.Set(reflect.ValueOf(*files[0]))
 			return true, nil
 		}
@@ -60,7 +89,11 @@ func setByMultipartFormFile(value reflect.Value, field reflect.StructField, file
 	return false, ErrMultiFileHeader
 }
 
-func setArrayOfMultipartFormFiles(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {
+func setArrayOfMultipartFormFiles(
+	value reflect.Value,
+	field reflect.StructField,
+	files []*multipart.FileHeader,
+) (isSet bool, err error) {
 	if value.Len() != len(files) {
 		return false, ErrMultiFileHeaderLenInvalid
 	}

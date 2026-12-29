@@ -44,6 +44,10 @@ func TestDebugPrint(t *testing.T) {
 }
 
 func TestDebugPrintFunc(t *testing.T) {
+	previousDebugPrintFunc := DebugPrintFunc
+	t.Cleanup(func() {
+		DebugPrintFunc = previousDebugPrintFunc
+	})
 	DebugPrintFunc = func(format string, values ...any) {
 		fmt.Fprintf(DefaultWriter, "[GIN-debug] "+format, values...)
 	}
@@ -68,32 +72,65 @@ func TestDebugPrintError(t *testing.T) {
 func TestDebugPrintRoutes(t *testing.T) {
 	re := captureOutput(t, func() {
 		SetMode(DebugMode)
-		debugPrintRoute(http.MethodGet, "/path/to/route/:param", HandlersChain{func(c *Context) {}, handlerNameTest})
+		debugPrintRoute(
+			http.MethodGet,
+			"/path/to/route/:param",
+			HandlersChain{func(c *Context) {}, handlerNameTest},
+		)
 		SetMode(TestMode)
 	})
-	assert.Regexp(t, `^\[GIN-debug\] GET    /path/to/route/:param     --> (.*/vendor/)?github.com/gin-gonic/gin.handlerNameTest \(2 handlers\)\n$`, re)
+	assert.Regexp(
+		t,
+		`^\[GIN-debug\] GET    /path/to/route/:param     --> (.*/vendor/)?github.com/gin-gonic/gin.handlerNameTest \(2 handlers\)\n$`,
+		re,
+	)
 }
 
 func TestDebugPrintRouteFunc(t *testing.T) {
+	previousDebugPrintRouteFunc := DebugPrintRouteFunc
+	t.Cleanup(func() {
+		DebugPrintRouteFunc = previousDebugPrintRouteFunc
+	})
 	DebugPrintRouteFunc = func(httpMethod, absolutePath, handlerName string, nuHandlers int) {
-		fmt.Fprintf(DefaultWriter, "[GIN-debug] %-6s %-40s --> %s (%d handlers)\n", httpMethod, absolutePath, handlerName, nuHandlers)
+		fmt.Fprintf(
+			DefaultWriter,
+			"[GIN-debug] %-6s %-40s --> %s (%d handlers)\n",
+			httpMethod,
+			absolutePath,
+			handlerName,
+			nuHandlers,
+		)
 	}
 	re := captureOutput(t, func() {
 		SetMode(DebugMode)
-		debugPrintRoute(http.MethodGet, "/path/to/route/:param1/:param2", HandlersChain{func(c *Context) {}, handlerNameTest})
+		debugPrintRoute(
+			http.MethodGet,
+			"/path/to/route/:param1/:param2",
+			HandlersChain{func(c *Context) {}, handlerNameTest},
+		)
 		SetMode(TestMode)
 	})
-	assert.Regexp(t, `^\[GIN-debug\] GET    /path/to/route/:param1/:param2           --> (.*/vendor/)?github.com/gin-gonic/gin.handlerNameTest \(2 handlers\)\n$`, re)
+	assert.Regexp(
+		t,
+		`^\[GIN-debug\] GET    /path/to/route/:param1/:param2           --> (.*/vendor/)?github.com/gin-gonic/gin.handlerNameTest \(2 handlers\)\n$`,
+		re,
+	)
 }
 
 func TestDebugPrintLoadTemplate(t *testing.T) {
 	re := captureOutput(t, func() {
 		SetMode(DebugMode)
-		templ := template.Must(template.New("").Delims("{[{", "}]}").ParseGlob("./testdata/template/hello.tmpl"))
+		templ := template.Must(
+			template.New("").Delims("{[{", "}]}").ParseGlob("./testdata/template/hello.tmpl"),
+		)
 		debugPrintLoadTemplate(templ)
 		SetMode(TestMode)
 	})
-	assert.Regexp(t, `^\[GIN-debug\] Loaded HTML Templates \(2\): \n(\t- \n|\t- hello\.tmpl\n){2}\n`, re)
+	assert.Regexp(
+		t,
+		`^\[GIN-debug\] Loaded HTML Templates \(2\): \n(\t- \n|\t- hello\.tmpl\n){2}\n`,
+		re,
+	)
 }
 
 func TestDebugPrintWARNINGSetHTMLTemplate(t *testing.T) {
@@ -102,7 +139,11 @@ func TestDebugPrintWARNINGSetHTMLTemplate(t *testing.T) {
 		debugPrintWARNINGSetHTMLTemplate()
 		SetMode(TestMode)
 	})
-	assert.Equal(t, "[GIN-debug] [WARNING] Since SetHTMLTemplate() is NOT thread-safe. It should only be called\nat initialization. ie. before any route is registered or the router is listening in a socket:\n\n\trouter := gin.Default()\n\trouter.SetHTMLTemplate(template) // << good place\n\n", re)
+	assert.Equal(
+		t,
+		"[GIN-debug] [WARNING] Since SetHTMLTemplate() is NOT thread-safe. It should only be called\nat initialization. ie. before any route is registered or the router is listening in a socket:\n\n\trouter := gin.Default()\n\trouter.SetHTMLTemplate(template) // << good place\n\n",
+		re,
+	)
 }
 
 func TestDebugPrintWARNINGDefault(t *testing.T) {
@@ -111,17 +152,29 @@ func TestDebugPrintWARNINGDefault(t *testing.T) {
 		debugPrintWARNINGDefault()
 		SetMode(TestMode)
 	})
-	assert.Equal(t, "[GIN-debug] [WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.\n\n", re)
+	assert.Equal(
+		t,
+		"[GIN-debug] [WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.\n\n",
+		re,
+	)
 }
 
 func TestDebugPrintWARNINGDefaultWithUnsupportedVersion(t *testing.T) {
+	previousRuntimeVersion := runtimeVersion
+	t.Cleanup(func() {
+		runtimeVersion = previousRuntimeVersion
+	})
 	runtimeVersion = "go1.23.12"
 	re := captureOutput(t, func() {
 		SetMode(DebugMode)
 		debugPrintWARNINGDefault()
 		SetMode(TestMode)
 	})
-	assert.Equal(t, "[GIN-debug] [WARNING] Now Gin requires Go 1.25+.\n\n[GIN-debug] [WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.\n\n", re)
+	assert.Equal(
+		t,
+		"[GIN-debug] [WARNING] Now Gin requires Go 1.26+.\n\n[GIN-debug] [WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.\n\n",
+		re,
+	)
 }
 
 func TestDebugPrintWARNINGNew(t *testing.T) {
@@ -130,7 +183,11 @@ func TestDebugPrintWARNINGNew(t *testing.T) {
 		debugPrintWARNINGNew()
 		SetMode(TestMode)
 	})
-	assert.Equal(t, "[GIN-debug] [WARNING] Running in \"debug\" mode. Switch to \"release\" mode in production.\n - using env:\texport GIN_MODE=release\n - using code:\tgin.SetMode(gin.ReleaseMode)\n\n", re)
+	assert.Equal(
+		t,
+		"[GIN-debug] [WARNING] Running in \"debug\" mode. Switch to \"release\" mode in production.\n - using env:\texport GIN_MODE=release\n - using code:\tgin.SetMode(gin.ReleaseMode)\n\n",
+		re,
+	)
 }
 
 func captureOutput(t *testing.T, f func()) string {
