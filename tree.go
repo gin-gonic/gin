@@ -138,8 +138,8 @@ func (n *node) addRoute(path string, handlers HandlersChain) {
 
 	// Empty tree
 	if len(n.path) == 0 && len(n.children) == 0 {
-		n.insertChild(path, fullPath, handlers)
 		n.nType = root
+		n.insertChild(path, fullPath, handlers)
 		return
 	}
 
@@ -368,20 +368,19 @@ func (n *node) insertChild(path, fullPath string, handlers HandlersChain) {
 
 		n.path = path[:i]
 
-		// First node: catchAll node with empty path
-		child := &node{
-			wildChild: true,
-			nType:     catchAll,
-			fullPath:  fullPath,
+		// Reuse an empty child (as in /:param/*path) for the catch-all.
+		// The root and any static prefix must keep their own node.
+		if n.nType == root || i > 0 {
+			child := &node{priority: 1, fullPath: fullPath}
+			n.addChild(child)
+			n.indices = "/"
+			n = child
 		}
-
-		n.addChild(child)
-		n.indices = "/"
-		n = child
-		n.priority++
+		n.wildChild = true
+		n.nType = catchAll
 
 		// second node: node holding the variable
-		child = &node{
+		child := &node{
 			path:     path[i:],
 			nType:    catchAll,
 			handlers: handlers,
@@ -397,6 +396,12 @@ func (n *node) insertChild(path, fullPath string, handlers HandlersChain) {
 	n.path = path
 	n.handlers = handlers
 	n.fullPath = fullPath
+}
+
+// matchesSlash reports whether this child handles a single trailing slash.
+func (n *node) matchesSlash() bool {
+	return (n.path == "/" && n.handlers != nil) ||
+		(n.nType == catchAll && n.wildChild && n.children[0].handlers != nil)
 }
 
 // nodeValue holds return values of (*Node).getValue method
@@ -556,8 +561,7 @@ walk: // Outer loop for walking the tree
 					if len(n.children) == 1 {
 						// No handle found. Check if a handle for this path + a
 						// trailing slash exists for TSR recommendation
-						n = n.children[0]
-						value.tsr = (n.path == "/" && n.handlers != nil) || (n.path == "" && n.indices == "/")
+						value.tsr = n.children[0].matchesSlash()
 					}
 					return value
 
@@ -642,9 +646,7 @@ walk: // Outer loop for walking the tree
 			// trailing slash exists for trailing slash recommendation
 			for i, c := range []byte(n.indices) {
 				if c == '/' {
-					n = n.children[i]
-					value.tsr = (len(n.path) == 1 && n.handlers != nil) ||
-						(n.nType == catchAll && n.children[0].handlers != nil)
+					value.tsr = n.children[i].matchesSlash()
 					return value
 				}
 			}
@@ -742,9 +744,7 @@ walk: // Outer loop for walking the tree
 			if fixTrailingSlash {
 				for i, c := range []byte(n.indices) {
 					if c == '/' {
-						n = n.children[i]
-						if (len(n.path) == 1 && n.handlers != nil) ||
-							(n.nType == catchAll && n.children[0].handlers != nil) {
+						if n.children[i].matchesSlash() {
 							return append(ciPath, '/')
 						}
 						return nil
@@ -939,8 +939,7 @@ walk: // Outer loop for walking the tree
 			if fixTrailingSlash && len(n.children) == 1 {
 				// No handle found. Check if a handle for this path + a
 				// trailing slash exists
-				n = n.children[0]
-				if n.path == "/" && n.handlers != nil {
+				if n.children[0].matchesSlash() {
 					return append(ciPath, '/')
 				}
 			}

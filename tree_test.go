@@ -866,6 +866,27 @@ func TestEmptyWildcardName(t *testing.T) {
 	}
 }
 
+func TestTreeCatchAllAfterParam(t *testing.T) {
+	const prefix = "/:param"
+	const route = prefix + "/*any"
+	for _, routes := range [][]string{{prefix, route}, {route, prefix}} {
+		tree := &node{}
+		for _, path := range routes {
+			tree.addRoute(path, fakeHandler(path))
+		}
+
+		if child := tree.children[0].children[0]; child.nType != catchAll {
+			t.Errorf("expected a catch-all directly after the parameter for routes %v", routes)
+		}
+		checkPriorities(t, tree)
+		checkRequests(t, tree, testRequests{
+			{"/docs", false, prefix, Params{{"param", "docs"}}},
+			{"/docs/", false, route, Params{{"param", "docs"}, {"any", "/"}}},
+			{"/docs/a/b", false, route, Params{{"param", "docs"}, {"any", "/a/b"}}},
+		})
+	}
+}
+
 func TestTreeCatchAllConflict(t *testing.T) {
 	routes := []testRoute{
 		{"/src/*filepath/x", true},
