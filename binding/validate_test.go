@@ -194,6 +194,36 @@ func TestValidatePrimitives(t *testing.T) {
 	assert.Equal(t, "value", str)
 }
 
+func TestValidateTimes(t *testing.T) {
+	type customTime time.Time
+	type event struct {
+		At time.Time `binding:"required"`
+	}
+	now := time.Now()
+
+	require.NoError(t, validate(now))
+	require.NoError(t, validate(&now))
+	require.NoError(t, validate(customTime(now)))
+	require.NoError(t, validate([]time.Time{now, {}}))
+	require.NoError(t, validate(&[]*time.Time{&now, nil}))
+	require.NoError(t, validate([1]time.Time{now}))
+
+	// structs next to or around a time are still validated
+	require.Error(t, validate([]any{now, event{}}))
+	require.Error(t, validate([]event{{At: now}, {}}))
+}
+
+func TestBindJSONTimeSlice(t *testing.T) {
+	var dates []time.Time
+	body := []byte(`["2026-12-30T10:00:00Z", "2026-12-31T10:00:00Z"]`)
+
+	require.NoError(t, JSON.BindBody(body, &dates))
+	assert.Equal(t, []time.Time{
+		time.Date(2026, time.December, 30, 10, 0, 0, 0, time.UTC),
+		time.Date(2026, time.December, 31, 10, 0, 0, 0, time.UTC),
+	}, dates)
+}
+
 type structModifyValidation struct {
 	Integer int
 }
