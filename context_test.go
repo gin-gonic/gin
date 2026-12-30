@@ -3557,7 +3557,7 @@ func TestContextDataFromReaderShortBody(t *testing.T) {
 
 	assert.Equal(t, "part", w.Body.String())
 	require.Len(t, c.Errors, 1)
-	assert.ErrorIs(t, c.Errors.Last().Err, io.ErrUnexpectedEOF)
+	require.ErrorIs(t, c.Errors.Last().Err, io.ErrUnexpectedEOF)
 	assert.True(t, c.IsAborted())
 }
 
