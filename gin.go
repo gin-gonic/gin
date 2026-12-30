@@ -466,7 +466,8 @@ func (engine *Engine) prepareTrustedCIDRs() ([]netip.Prefix, error) {
 	for _, trustedProxy := range engine.trustedProxies {
 		if !strings.Contains(trustedProxy, "/") {
 			addr, err := netip.ParseAddr(trustedProxy)
-			if err != nil {
+			// net.ParseIP rejected IPv6 zones; keep rejecting them.
+			if err != nil || addr.Zone() != "" {
 				return cidr, &net.ParseError{Type: "IP address", Text: trustedProxy}
 			}
 			// unmap so that "::ffff:a.b.c.d" becomes an IPv4 /32 instead of an IPv6 /128
@@ -542,7 +543,8 @@ func (engine *Engine) validateHeader(header string) (clientIP string, valid bool
 		}
 		ipStr := strings.TrimSpace(item)
 		ip, err := netip.ParseAddr(ipStr)
-		if err != nil {
+		// net.ParseIP rejected IPv6 zones; keep rejecting them.
+		if err != nil || ip.Zone() != "" {
 			break
 		}
 

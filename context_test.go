@@ -4475,3 +4475,20 @@ func TestContextClientIPRemoteAddrBranches(t *testing.T) {
 	c.Request.RemoteAddr = "[2001:db8::1]:80"
 	assert.Equal(t, "2001:db8::1", c.ClientIP())
 }
+
+func TestContextClientIPRejectsIPv6Zone(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+
+	// A zoned RemoteAddr is invalid, as it was with net.ParseIP: forwarded
+	// headers are not trusted and ClientIP returns "".
+	c.Request.RemoteAddr = "[fe80::1%eth0]:1234"
+	c.Request.Header.Set("X-Forwarded-For", "203.0.113.1")
+	assert.Empty(t, c.ClientIP())
+
+	// A zoned X-Forwarded-For entry stops the chain, as it did with
+	// net.ParseIP, so ClientIP falls back to the remote address.
+	c.Request.RemoteAddr = "10.0.0.1:80"
+	c.Request.Header.Set("X-Forwarded-For", "203.0.113.1, fe80::1%eth0")
+	assert.Equal(t, "10.0.0.1", c.ClientIP())
+}

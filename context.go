@@ -1056,7 +1056,8 @@ func (c *Context) trustedProxy() (trusted bool, remoteIP netip.Addr, remoteIPStr
 		return false, netip.Addr{}, ""
 	}
 	addr, err := netip.ParseAddr(ipStr)
-	if err != nil {
+	// net.ParseIP rejected IPv6 zones; keep rejecting them.
+	if err != nil || addr.Zone() != "" {
 		return false, netip.Addr{}, ""
 	}
 	// A Context built without an engine has no trusted proxies.

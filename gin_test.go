@@ -1272,3 +1272,9 @@ func TestPrepareTrustedCIDRsIPv4MappedCIDR(t *testing.T) {
 	assert.True(t, r.isTrustedProxy(netip.MustParseAddr("10.1.2.3")))
 	assert.False(t, r.isTrustedProxy(netip.MustParseAddr("11.0.0.1")))
 }
+
+func TestPrepareTrustedCIDRsRejectsIPv6Zone(t *testing.T) {
+	r := New()
+	assert.Error(t, r.SetTrustedProxies([]string{"fe80::1%eth0"}))
+	assert.False(t, New().isTrustedProxy(netip.MustParseAddr("fe80::1%eth0")))
+}
