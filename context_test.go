@@ -743,7 +743,11 @@ func TestContextCopy(t *testing.T) {
 	assert.Nil(t, cp.handlers)
 	assert.Nil(t, cp.writermem.ResponseWriter)
 	assert.Equal(t, &cp.writermem, cp.Writer.(*responseWriter))
-	assert.Equal(t, cp.Request, c.Request)
+	// The request is cloned so its context can be detached from the
+	// original request's cancellation; its other fields are shared.
+	assert.NotSame(t, c.Request, cp.Request)
+	assert.Equal(t, c.Request.Method, cp.Request.Method)
+	assert.Equal(t, c.Request.URL, cp.Request.URL)
 	assert.Equal(t, abortIndex, cp.index)
 	assert.Equal(t, cp.Keys, c.Keys)
 	assert.Equal(t, cp.engine, c.engine)
@@ -751,6 +755,46 @@ func TestContextCopy(t *testing.T) {
 	cp.Set("foo", "notBar")
 	assert.NotEqual(t, cp.Keys["foo"], c.Keys["foo"])
 	assert.Equal(t, cp.fullPath, c.fullPath)
+}
+
+func TestContextCopyDetachesRequestContext(t *testing.T) {
+	type contextKey string
+
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.engine.ContextWithFallback = true
+	ctx, cancel := context.WithCancel(
+		context.WithValue(t.Context(), contextKey("key"), "value"),
+	)
+	defer cancel()
+	c.Request, _ = http.NewRequestWithContext(ctx, http.MethodGet, "/hola", nil)
+
+	cp := c.Copy()
+	assert.NotSame(t, c.Request, cp.Request)
+
+	// Cancelling the original request must not cancel the copy, which is
+	// documented as safe to use outside the request's scope.
+	cancel()
+	assert.ErrorIs(t, c.Err(), context.Canceled)
+	assert.Nil(t, cp.Done())
+	select {
+	case <-cp.Request.Context().Done():
+		t.Fatal("copied request context should not be cancelled with the original")
+	default:
+	}
+	assert.NoError(t, cp.Err())
+	assert.NoError(t, cp.Request.Context().Err())
+	_, ok := cp.Deadline()
+	assert.False(t, ok)
+
+	// Values from the original request context are preserved.
+	assert.Equal(t, "value", cp.Value(contextKey("key")))
+	assert.Equal(t, "value", cp.Request.Context().Value(contextKey("key")))
+
+	// Copying a context without a request must not panic.
+	c2, _ := CreateTestContext(httptest.NewRecorder())
+	var cp2 *Context
+	assert.NotPanics(t, func() { cp2 = c2.Copy() })
+	assert.Nil(t, cp2.Request)
 }
 
 func TestContextCopyCopiesErrors(t *testing.T) {

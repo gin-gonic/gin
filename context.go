@@ -5,6 +5,7 @@
 package gin
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -123,11 +124,18 @@ func (c *Context) reset() {
 
 // Copy returns a copy of the current context that can be safely used outside the request's scope.
 // This has to be used when the context has to be passed to a goroutine.
+// The copied request is a shallow clone whose context keeps the original
+// request context's values but is detached from its cancellation and
+// deadline, so cancelling the original request does not cancel the copy.
 func (c *Context) Copy() *Context {
 	cp := Context{
 		writermem: c.writermem,
 		Request:   c.Request,
 		engine:    c.engine,
+	}
+
+	if c.Request != nil {
+		cp.Request = c.Request.WithContext(context.WithoutCancel(c.Request.Context()))
 	}
 
 	cp.writermem.ResponseWriter = nil
