@@ -317,6 +317,7 @@ func LoggerWithConfig(conf LoggerConfig) HandlerFunc {
 	return func(c *Context) {
 		// Start timer
 		start := time.Now()
+		method := c.Request.Method
 		path := c.Request.URL.Path
 		raw := c.Request.URL.RawQuery
 
@@ -339,7 +340,7 @@ func LoggerWithConfig(conf LoggerConfig) HandlerFunc {
 		param.Latency = param.TimeStamp.Sub(start)
 
 		param.ClientIP = c.ClientIP()
-		param.Method = c.Request.Method
+		param.Method = method
 		param.StatusCode = c.Writer.Status()
 		param.ErrorMessage = c.Errors.ByType(ErrorTypePrivate).String()
 

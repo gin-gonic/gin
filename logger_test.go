@@ -83,6 +83,26 @@ func TestLogger(t *testing.T) {
 	assert.Contains(t, buffer.String(), "/notfound")
 }
 
+func TestLoggerMethodAfterHandleContext(t *testing.T) {
+	buffer := new(strings.Builder)
+	router := New()
+	router.Use(LoggerWithConfig(LoggerConfig{
+		Output: buffer,
+		Formatter: func(p LogFormatterParams) string {
+			return p.Method + " " + p.Path + "\n"
+		},
+	}))
+	router.POST("/submit", func(c *Context) {
+		c.Request.Method = http.MethodGet
+		c.Request.URL.Path = "/result"
+		router.HandleContext(c)
+	})
+	router.GET("/result", func(c *Context) {})
+
+	PerformRequest(router, http.MethodPost, "/submit")
+	assert.Equal(t, "GET /result\nPOST /submit\n", buffer.String())
+}
+
 func TestLoggerWithConfig(t *testing.T) {
 	buffer := new(strings.Builder)
 	router := New()
