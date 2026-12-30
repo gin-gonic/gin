@@ -241,6 +241,30 @@ func TestRenderJsonpJSONFail(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestRenderJsonpJSONCallbackValidation(t *testing.T) {
+	data := map[string]any{"foo": "bar"}
+
+	for _, cb := range []string{"cb", "_cb", "$jQuery_1", "app.handle", "callbacks[0]", "a.b[12].c"} {
+		t.Run("valid/"+cb, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			err := (JsonpJSON{Callback: cb, Data: data}).Render(w)
+			require.NoError(t, err)
+			assert.Equal(t, cb+`({"foo":"bar"});`, w.Body.String())
+			assert.Equal(t, "application/javascript; charset=utf-8", w.Header().Get("Content-Type"))
+		})
+	}
+
+	for _, cb := range []string{"alert(1)//", "foo();bar", "foo/*x*/", "a b", "foo['bar']", "1cb", "a..b", "foo\nbar", "foo\"bar"} {
+		t.Run("invalid/"+cb, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			err := (JsonpJSON{Callback: cb, Data: data}).Render(w)
+			require.ErrorIs(t, err, ErrInvalidJSONPCallback)
+			assert.Empty(t, w.Body.String())
+			assert.Empty(t, w.Header().Get("Content-Type"))
+		})
+	}
+}
+
 func TestRenderAsciiJSON(t *testing.T) {
 	w1 := httptest.NewRecorder()
 	data1 := map[string]any{
