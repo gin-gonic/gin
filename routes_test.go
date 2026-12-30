@@ -401,46 +401,50 @@ func TestRedirectTrailingSlashSecurity(t *testing.T) {
 		assert.Equal(t, "/evil.com", w.Header().Get("Location"))
 	})
 
-	t.Run("untrusted X-Forwarded-Prefix is ignored when trusted proxies disabled", func(t *testing.T) {
-		router := New()
-		require.NoError(t, router.SetTrustedProxies(nil))
-		router.GET("/path", func(c *Context) {
-			c.String(http.StatusOK, "ok")
+	t.Run(
+		"untrusted X-Forwarded-Prefix is ignored when trusted proxies disabled",
+		func(t *testing.T) {
+			router := New()
+			require.NoError(t, router.SetTrustedProxies(nil))
+			router.GET("/path", func(c *Context) {
+				c.String(http.StatusOK, "ok")
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/path/", nil)
+			req.RemoteAddr = "198.51.100.10:12345"
+			req.Header.Set("X-Forwarded-Prefix", "/injected")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusMovedPermanently, w.Code)
+			assert.Equal(t, "/path", w.Header().Get("Location"))
 		})
 
-		req := httptest.NewRequest(http.MethodGet, "/path/", nil)
-		req.RemoteAddr = "198.51.100.10:12345"
-		req.Header.Set("X-Forwarded-Prefix", "/injected")
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, req)
+	t.Run(
+		"X-Forwarded-Prefix honored only from trusted proxies without double slash",
+		func(t *testing.T) {
+			router := New()
+			require.NoError(t, router.SetTrustedProxies([]string{"10.0.0.0/8"}))
+			router.GET("/path", func(c *Context) {
+				c.String(http.StatusOK, "ok")
+			})
 
-		assert.Equal(t, http.StatusMovedPermanently, w.Code)
-		assert.Equal(t, "/path", w.Header().Get("Location"))
-	})
+			untrusted := httptest.NewRequest(http.MethodGet, "http://victim.com/path/", nil)
+			untrusted.RemoteAddr = "198.51.100.10:12345"
+			untrusted.Header.Set("X-Forwarded-Prefix", "/injected")
+			uw := httptest.NewRecorder()
+			router.ServeHTTP(uw, untrusted)
+			assert.Equal(t, http.StatusMovedPermanently, uw.Code)
+			assert.Equal(t, "http://victim.com/path", uw.Header().Get("Location"))
 
-	t.Run("X-Forwarded-Prefix honored only from trusted proxies without double slash", func(t *testing.T) {
-		router := New()
-		require.NoError(t, router.SetTrustedProxies([]string{"10.0.0.0/8"}))
-		router.GET("/path", func(c *Context) {
-			c.String(http.StatusOK, "ok")
+			trusted := httptest.NewRequest(http.MethodGet, "http://victim.com/path/", nil)
+			trusted.RemoteAddr = "10.1.2.3:12345"
+			trusted.Header.Set("X-Forwarded-Prefix", "/api/")
+			tw := httptest.NewRecorder()
+			router.ServeHTTP(tw, trusted)
+			assert.Equal(t, http.StatusMovedPermanently, tw.Code)
+			assert.Equal(t, "http://victim.com/api/path", tw.Header().Get("Location"))
 		})
-
-		untrusted := httptest.NewRequest(http.MethodGet, "http://victim.com/path/", nil)
-		untrusted.RemoteAddr = "198.51.100.10:12345"
-		untrusted.Header.Set("X-Forwarded-Prefix", "/injected")
-		uw := httptest.NewRecorder()
-		router.ServeHTTP(uw, untrusted)
-		assert.Equal(t, http.StatusMovedPermanently, uw.Code)
-		assert.Equal(t, "http://victim.com/path", uw.Header().Get("Location"))
-
-		trusted := httptest.NewRequest(http.MethodGet, "http://victim.com/path/", nil)
-		trusted.RemoteAddr = "10.1.2.3:12345"
-		trusted.Header.Set("X-Forwarded-Prefix", "/api/")
-		tw := httptest.NewRecorder()
-		router.ServeHTTP(tw, trusted)
-		assert.Equal(t, http.StatusMovedPermanently, tw.Code)
-		assert.Equal(t, "http://victim.com/api/path", tw.Header().Get("Location"))
-	})
 }
 
 func TestRouteRedirectFixedPath(t *testing.T) {
