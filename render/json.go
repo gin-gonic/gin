@@ -22,8 +22,10 @@ import (
 var ErrInvalidJSONPCallback = errors.New("invalid JSONP callback name")
 
 // validJSONPCallback matches safe JavaScript callback names such as `cb`,
-// `obj.cb`, `$jQuery_1.handle`, or `callbacks[0]`.
-var validJSONPCallback = regexp.MustCompile(`^[a-zA-Z_$][0-9a-zA-Z_$]*(?:\.[a-zA-Z_$][0-9a-zA-Z_$]*|\[\d+\])*$`)
+// `obj.cb`, `$jQuery_1.handle`, `callbacks[0]`, or Unicode identifiers.
+var validJSONPCallback = regexp.MustCompile(
+	`^[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*|\[\d+\])*$`,
+)
 
 // JSON contains the given interface object.
 type JSON struct {

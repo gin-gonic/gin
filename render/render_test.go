@@ -244,7 +244,18 @@ func TestRenderJsonpJSONFail(t *testing.T) {
 func TestRenderJsonpJSONCallbackValidation(t *testing.T) {
 	data := map[string]any{"foo": "bar"}
 
-	for _, cb := range []string{"cb", "_cb", "$jQuery_1", "app.handle", "callbacks[0]", "a.b[12].c"} {
+	validCallbacks := []string{
+		"cb",
+		"_cb",
+		"$jQuery_1",
+		"app.handle",
+		"callbacks[0]",
+		"a.b[12].c",
+		"café",
+		"回调",
+		"obj.回调[0]",
+	}
+	for _, cb := range validCallbacks {
 		t.Run("valid/"+cb, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			err := (JsonpJSON{Callback: cb, Data: data}).Render(w)
@@ -254,7 +265,20 @@ func TestRenderJsonpJSONCallbackValidation(t *testing.T) {
 		})
 	}
 
-	for _, cb := range []string{"alert(1)//", "foo();bar", "foo/*x*/", "a b", "foo['bar']", "1cb", "a..b", "foo\nbar", "foo\"bar"} {
+	invalidCallbacks := []string{
+		"alert(1)//",
+		"foo();bar",
+		"foo/*x*/",
+		"a b",
+		"foo['bar']",
+		"1cb",
+		"1回调",
+		"café(1)",
+		"a..b",
+		"foo\nbar",
+		"foo\"bar",
+	}
+	for _, cb := range invalidCallbacks {
 		t.Run("invalid/"+cb, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			err := (JsonpJSON{Callback: cb, Data: data}).Render(w)
