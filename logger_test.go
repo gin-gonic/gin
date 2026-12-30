@@ -147,6 +147,34 @@ func TestLoggerWithConfig(t *testing.T) {
 	assert.Contains(t, buffer.String(), "/notfound")
 }
 
+func TestLoggerWithConfigRoutingPath(t *testing.T) {
+	for _, tt := range []struct {
+		name           string
+		useRawPath     bool
+		useEscapedPath bool
+		want           string
+	}{
+		{name: "default", want: "/files/a/b?show=1"},
+		{name: "raw", useRawPath: true, want: "/files/a%2Fb?show=1"},
+		{name: "escaped", useEscapedPath: true, want: "/files/a%2Fb?show=1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var output strings.Builder
+			router := New()
+			router.UseRawPath = tt.useRawPath
+			router.UseEscapedPath = tt.useEscapedPath
+			router.Use(LoggerWithConfig(LoggerConfig{
+				Output:    &output,
+				Formatter: func(params LogFormatterParams) string { return params.Path },
+			}))
+			router.GET("/files/*name", func(c *Context) {})
+
+			PerformRequest(router, http.MethodGet, "/files/a%2Fb?show=1")
+			assert.Equal(t, tt.want, output.String())
+		})
+	}
+}
+
 func TestLoggerWithFormatter(t *testing.T) {
 	buffer := new(strings.Builder)
 
