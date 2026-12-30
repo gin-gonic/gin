@@ -894,17 +894,18 @@ func serveError(c *Context, code int, defaultMessage []byte) {
 func redirectTrailingSlash(c *Context) {
 	req := c.Request
 	p := req.URL.Path
-	if prefix := path.Clean(c.Request.Header.Get("X-Forwarded-Prefix")); prefix != "." {
-		prefix = sanitizePathChars(prefix)
-		prefix = removeRepeatedChar(prefix, '/')
-
-		p = prefix + "/" + req.URL.Path
-		// Keep the redirect target rooted at this server. Sanitizing can leave a
-		// prefix that is empty or has no leading slash, and then p starts with
-		// "//", which a client reads as a host, or with a path segment, which it
-		// resolves against the request path and so repeats the prefix.
-		p = "/" + strings.TrimLeft(p, "/")
+	if trusted, _ := c.trustedProxy(); trusted {
+		if prefix := path.Clean(c.Request.Header.Get("X-Forwarded-Prefix")); prefix != "." {
+			prefix = sanitizePathChars(prefix)
+			prefix = removeRepeatedChar(prefix, '/')
+			p = strings.TrimRight(prefix, "/") + "/" + strings.TrimLeft(req.URL.Path, "/")
+		}
 	}
+	// Always keep the redirect target rooted at this server. A sanitized prefix
+	// or a request path cleaned by RemoveExtraSlash (e.g. "//evil.com/") could
+	// otherwise start with "//", which clients interpret as a host (open redirect),
+	// or lack a leading slash.
+	p = "/" + strings.TrimLeft(p, "/")
 	req.URL.Path = p + "/"
 	if length := len(p); length > 1 && p[length-1] == '/' {
 		req.URL.Path = p[:length-1]
