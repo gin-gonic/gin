@@ -8,7 +8,6 @@ import (
 	"encoding"
 	"errors"
 	"fmt"
-	"maps"
 	"mime/multipart"
 	"reflect"
 	"slices"
@@ -590,7 +589,9 @@ func setFormMap(ptr any, form map[string][]string) error {
 		if !ok {
 			return ErrConvertMapStringSlice
 		}
-		maps.Copy(ptrMap, form)
+		for key, values := range form {
+			ptrMap[key] = slices.Clone(values)
+		}
 
 		return nil
 	}
