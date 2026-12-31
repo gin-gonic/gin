@@ -6,12 +6,14 @@ package gin
 
 import (
 	"encoding/xml"
+	"maps"
 	"math"
 	"net/http"
 	"os"
 	"path"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -70,7 +72,9 @@ func (h H) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if err := e.EncodeToken(start); err != nil {
 		return err
 	}
-	for key, value := range h {
+	// Sort the keys as the JSON encoder does, so that the same H always gives the same output.
+	for _, key := range slices.Sorted(maps.Keys(h)) {
+		value := h[key]
 		elem := xml.StartElement{
 			Name: xml.Name{Space: "", Local: key},
 			Attr: []xml.Attr{},
