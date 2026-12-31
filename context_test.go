@@ -3565,7 +3565,8 @@ func TestContextDataFromReaderLongBody(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)
 
-	c.DataFromReader(http.StatusOK, 4, "application/octet-stream", strings.NewReader("partEXTRA"), nil)
+	reader := strings.NewReader("partEXTRA")
+	c.DataFromReader(http.StatusOK, 4, "application/octet-stream", reader, nil)
 
 	assert.Equal(t, "4", w.Header().Get("Content-Length"))
 	assert.Equal(t, "part", w.Body.String())
