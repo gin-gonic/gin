@@ -508,6 +508,28 @@ walk: // Outer loop for walking the tree
 					for end < len(path) && path[end] != '/' {
 						end++
 					}
+					
+					// A param must capture a non-empty segment. An empty
+					// segment (e.g. "/user//action" for "/user/:id/action")
+					// does not match; roll back to the last valid
+					// skippedNode, if any, so an alternative route can
+					// still be tried. See #2976.
+					if end == 0 {
+						for length := len(*skippedNodes); length > 0; length-- {
+							skippedNode := (*skippedNodes)[length-1]
+							*skippedNodes = (*skippedNodes)[:length-1]
+							if strings.HasSuffix(skippedNode.path, path) {
+								path = skippedNode.path
+								n = skippedNode.node
+								if value.params != nil {
+									*value.params = (*value.params)[:skippedNode.paramsCount]
+								}
+								globalParamsCount = skippedNode.paramsCount
+								continue walk
+							}
+						}
+						return value
+					}
 
 					// Save param value
 					if params != nil {
