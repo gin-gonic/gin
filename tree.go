@@ -530,7 +530,7 @@ walk: // Outer loop for walking the tree
 						}
 						return value
 					}
-
+					
 					// Save param value
 					if params != nil {
 						// Preallocate capacity if necessary
