@@ -252,6 +252,15 @@ func TestRouteRedirectTrailingSlash(t *testing.T) {
 	w = PerformRequest(
 		router,
 		http.MethodGet,
+		"/path/",
+		header{Key: "X-Forwarded-Prefix", Value: "/team_a/my_app"},
+	)
+	assert.Equal(t, "/team_a/my_app/path", w.Header().Get("Location"))
+	assert.Equal(t, http.StatusMovedPermanently, w.Code)
+
+	w = PerformRequest(
+		router,
+		http.MethodGet,
 		"/path2/",
 		header{Key: "X-Forwarded-Prefix", Value: "/api/"},
 	)

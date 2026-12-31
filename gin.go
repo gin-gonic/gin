@@ -913,11 +913,11 @@ func redirectTrailingSlash(c *Context) {
 }
 
 // sanitizePathChars removes unsafe characters from path strings,
-// keeping only ASCII letters, ASCII numbers, forward slashes, and hyphens.
+// keeping only ASCII letters, ASCII numbers, forward slashes, hyphens, and underscores.
 func sanitizePathChars(s string) string {
 	return strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '/' ||
-			r == '-' {
+			r == '-' || r == '_' {
 			return r
 		}
 		return -1
