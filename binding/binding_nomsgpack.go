@@ -6,7 +6,10 @@
 
 package binding
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 // Content-Type MIME of the most common data formats.
 const (
@@ -93,7 +96,7 @@ func Default(method, contentType string) Binding {
 		return Form
 	}
 
-	switch contentType {
+	switch strings.ToLower(contentType) {
 	case MIMEJSON:
 		return JSON
 	case MIMEXML, MIMEXML2:
