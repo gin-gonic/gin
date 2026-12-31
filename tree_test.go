@@ -1485,3 +1485,66 @@ func TestTreeWildcardParamMultiByte(t *testing.T) {
 		t.Errorf("param info = %q, want %q", got, "जय")
 	}
 }
+
+// TestTreeEmptyParamSegment checks that a :param does not match an empty
+// path segment, e.g. "/user//action" must not match "/user/:id/action"
+// with id == "". See https://github.com/gin-gonic/gin/issues/2976
+func TestTreeEmptyParamSegment(t *testing.T) {
+	tree := &node{}
+	tree.addRoute("/user/:id/action", fakeHandler("/user/:id/action"))
+	tree.addRoute("/user_:name/about", fakeHandler("/user_:name/about"))
+	tree.addRoute("/src/*filepath", fakeHandler("/src/*filepath"))
+
+	checkRequests(t, tree, testRequests{
+		{"/user/42/action", false, "/user/:id/action", Params{Param{"id", "42"}}},
+		{"/user//action", true, "", nil},
+		{"/user//", true, "", nil},
+		{"/user_gopher/about", false, "/user_:name/about", Params{Param{"name", "gopher"}}},
+		{"/user_/about", true, "", nil},
+		// Catch-all matching is unchanged.
+		{"/src/", false, "/src/*filepath", Params{Param{"filepath", "/"}}},
+		{"/src//", false, "/src/*filepath", Params{Param{"filepath", "//"}}},
+	})
+
+	// An empty param segment must not recommend a trailing-slash redirect
+	// either: there is no handler for the redirected path.
+	for _, path := range []string{"/user//action", "/user//"} {
+		if value := tree.getValue(path, getParams(), getSkippedNodes(), false); value.tsr {
+			t.Errorf("tsr recommended for %q, want no match", path)
+		}
+	}
+
+	// A static route with an empty segment still wins over the param route.
+	tree = &node{}
+	tree.addRoute("/user/:id/action", fakeHandler("/user/:id/action"))
+	tree.addRoute("/user//action", fakeHandler("/user//action"))
+	checkRequests(t, tree, testRequests{
+		{"/user//action", false, "/user//action", nil},
+		{"/user/42/action", false, "/user/:id/action", Params{Param{"id", "42"}}},
+	})
+
+	// When the static empty-segment branch fails deeper, backtracking to
+	// the param route must not resurrect it with an empty param.
+	tree = &node{}
+	tree.addRoute("/user/:id/action", fakeHandler("/user/:id/action"))
+	tree.addRoute("/user//other", fakeHandler("/user//other"))
+	checkRequests(t, tree, testRequests{
+		{"/user//action", true, "", nil},
+		{"/user//other", false, "/user//other", nil},
+		{"/user/42/action", false, "/user/:id/action", Params{Param{"id", "42"}}},
+	})
+
+	// Backtracking to an ancestor wildcard route must also fail cleanly
+	// when its param would be empty, without looping.
+	tree = &node{}
+	tree.addRoute("/foo/:id/bar", fakeHandler("/foo/:id/bar"))
+	tree.addRoute("/:name/:id/bar", fakeHandler("/:name/:id/bar"))
+	if value := tree.getValue("/foo//bar", getParams(), getSkippedNodes(), false); value.handlers != nil || value.tsr {
+		t.Errorf("empty param segment matched a route: %+v", value)
+	}
+	checkRequests(t, tree, testRequests{
+		{"/foo/x/bar", false, "/foo/:id/bar", Params{Param{"id", "x"}}},
+		{"/a/b/bar", false, "/:name/:id/bar", Params{Param{"name", "a"}, Param{"id", "b"}}},
+	})
+}
+	}
