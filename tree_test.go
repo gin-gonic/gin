@@ -1539,7 +1539,8 @@ func TestTreeEmptyParamSegment(t *testing.T) {
 	tree = &node{}
 	tree.addRoute("/foo/:id/bar", fakeHandler("/foo/:id/bar"))
 	tree.addRoute("/:name/:id/bar", fakeHandler("/:name/:id/bar"))
-	if value := tree.getValue("/foo//bar", getParams(), getSkippedNodes(), false); value.handlers != nil || value.tsr {
+	value := tree.getValue("/foo//bar", getParams(), getSkippedNodes(), false)
+	if value.handlers != nil || value.tsr {
 		t.Errorf("empty param segment matched a route: %+v", value)
 	}
 	checkRequests(t, tree, testRequests{
