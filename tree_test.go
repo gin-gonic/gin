@@ -1547,4 +1547,4 @@ func TestTreeEmptyParamSegment(t *testing.T) {
 		{"/a/b/bar", false, "/:name/:id/bar", Params{Param{"name", "a"}, Param{"id", "b"}}},
 	})
 }
-	}
+	
