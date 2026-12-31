@@ -642,14 +642,15 @@ func (c *Context) PostFormArray(key string) (values []string) {
 
 func (c *Context) initFormCache() {
 	if c.formCache == nil {
-		c.formCache = make(url.Values)
-		req := c.Request
-		if err := querybody.ParseMultipartForm(req, c.engine.MaxMultipartMemory); err != nil {
+		// Parse only the body: PostForm getters never read the query, so
+		// parsing it and merging it into Request.Form is wasted work.
+		// Request.Form stays nil until ParseForm is called.
+		if err := querybody.ParsePostForm(c.Request, c.engine.MaxMultipartMemory); err != nil {
 			if !errors.Is(err, http.ErrNotMultipart) {
 				debugPrint("error on parse multipart form array: %v", err)
 			}
 		}
-		c.formCache = req.PostForm
+		c.formCache = c.Request.PostForm
 	}
 }
 

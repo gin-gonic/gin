@@ -1233,6 +1233,40 @@ func TestContextPostFormMultipart(t *testing.T) {
 	assert.Empty(t, dicts)
 }
 
+func TestContextPostFormParsesBodyOnly(t *testing.T) {
+	// Urlencoded body: query is not parsed into Request.Form, and a later
+	// ParseForm still merges body (first) and query values.
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/?page=2&both=query", strings.NewReader("foo=bar&both=body"))
+	c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+	assert.Equal(t, "bar", c.PostForm("foo"))
+	assert.Equal(t, "body", c.PostForm("both"))
+	assert.Empty(t, c.PostForm("page"))
+	assert.Nil(t, c.Request.Form)
+	require.NoError(t, c.Request.ParseForm())
+	assert.Equal(t, []string{"body", "query"}, c.Request.Form["both"])
+	assert.Equal(t, []string{"2"}, c.Request.Form["page"])
+
+	// Multipart body: values land in PostForm, Form stays nil, and a later
+	// ParseForm still sees the query.
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request = createMultipartRequest()
+	c.Request.URL.RawQuery = "page=2"
+	assert.Equal(t, "bar", c.PostForm("foo"))
+	assert.Nil(t, c.Request.Form)
+	require.NotNil(t, c.Request.MultipartForm)
+	require.NoError(t, c.Request.ParseForm())
+	assert.Equal(t, []string{"bar"}, c.Request.Form["foo"])
+	assert.Equal(t, []string{"2"}, c.Request.Form["page"])
+
+	// A bad query does not affect reading the body.
+	c, _ = CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/?page=%zz", strings.NewReader("foo=bar"))
+	c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+	assert.Equal(t, "bar", c.PostForm("foo"))
+	assert.Nil(t, c.Request.Form)
+}
+
 func TestContextSetCookie(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.SetSameSite(http.SameSiteLaxMode)
