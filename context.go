@@ -111,7 +111,9 @@ func (c *Context) reset() {
 	c.index = -1
 
 	c.fullPath = ""
+	c.mu.Lock()
 	c.Keys = nil
+	c.mu.Unlock()
 	c.Errors = c.Errors[:0]
 	c.Accepted = nil
 	c.queryCache = nil
