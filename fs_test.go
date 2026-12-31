@@ -118,7 +118,10 @@ func TestStaticFSOpensRegularFileOnce(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hello"), 0o600))
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "withindex"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "withindex", "index.html"), []byte("index"), 0o600))
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(dir, "withindex", "index.html"), []byte("index"), 0o600),
+	)
 
 	opens := 0
 	counting := &mockFileSystem{open: func(name string) (http.File, error) {
@@ -171,7 +174,10 @@ func TestStaticFSCleansPathAndClosesFiles(t *testing.T) {
 	dir := filepath.Join(root, "public")
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "secret.txt"), []byte("secret"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "index.html"), []byte("index"), 0o600))
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(dir, "sub", "index.html"), []byte("index"), 0o600),
+	)
 
 	open := 0
 	router := New()
