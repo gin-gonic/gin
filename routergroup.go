@@ -5,7 +5,6 @@
 package gin
 
 import (
-	"io"
 	"net/http"
 	"path"
 	"regexp"
@@ -256,7 +255,6 @@ func (group *RouterGroup) StaticFS(relativePath string, fs http.FileSystem) IRou
 
 func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileSystem) HandlerFunc {
 	absolutePath := group.calculateAbsolutePath(relativePath)
-	fileServer := http.StripPrefix(absolutePath, http.FileServer(fs))
 
 	return func(c *Context) {
 		switch fs.(type) {
@@ -274,23 +272,36 @@ func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileS
 			c.index = -1
 			return
 		}
-		// Serve a regular file from the handle already open instead of
-		// closing it and letting the file server open it again. Anything
-		// the file server treats specially (directories and their
-		// index.html, trailing-slash and index.html redirects, Stat
-		// errors, non-seekable files) falls through to it unchanged.
-		if d, err := f.Stat(); err == nil && d.Mode().IsRegular() &&
-			!strings.HasSuffix(c.Request.URL.Path, "/") &&
-			!strings.HasSuffix(c.Request.URL.Path, "/index.html") {
-			if _, err := f.Seek(0, io.SeekCurrent); err == nil {
-				http.ServeContent(c.Writer, c.Request, d.Name(), d.ModTime(), f)
-				f.Close()
-				return
-			}
-		}
-		f.Close()
+		// Hand the open file to the file server, so that it keeps applying
+		// all of its own rules without opening the file a second time.
+		opened := &openedFS{fs: fs, name: file, file: f}
+		defer opened.close()
 
-		fileServer.ServeHTTP(c.Writer, c.Request)
+		http.StripPrefix(absolutePath, http.FileServer(opened)).ServeHTTP(c.Writer, c.Request)
+	}
+}
+
+// openedFS is a per-request http.FileSystem that returns an already open file
+// once, and only for the exact name it was opened with. Any other name is
+// opened by the underlying file system.
+type openedFS struct {
+	fs   http.FileSystem
+	name string
+	file http.File // nil once handed over
+}
+
+func (o *openedFS) Open(name string) (http.File, error) {
+	if f := o.file; f != nil && name == o.name {
+		o.file = nil
+		return f, nil
+	}
+	return o.fs.Open(name)
+}
+
+// close closes the file if the file server never asked for it.
+func (o *openedFS) close() {
+	if o.file != nil {
+		o.file.Close()
 	}
 }
 

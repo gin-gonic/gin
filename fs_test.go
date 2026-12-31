@@ -155,3 +155,42 @@ func TestStaticFSOpensRegularFileOnce(t *testing.T) {
 	w = PerformRequest(router, http.MethodGet, "/assets/withindex/index.html")
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 }
+
+type trackedFile struct {
+	http.File
+	open *int
+}
+
+func (f trackedFile) Close() error {
+	*f.open--
+	return f.File.Close()
+}
+
+func TestStaticFSCleansPathAndClosesFiles(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "public")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "secret.txt"), []byte("secret"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "index.html"), []byte("index"), 0o600))
+
+	open := 0
+	router := New()
+	// Like many custom file systems, this one relies on receiving clean paths.
+	router.StaticFS("/assets", &mockFileSystem{open: func(name string) (http.File, error) {
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		open++
+		return trackedFile{f, &open}, nil
+	}})
+
+	w := PerformRequest(router, http.MethodGet, "/assets/../secret.txt")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.NotContains(t, w.Body.String(), "secret")
+
+	for _, target := range []string{"/assets/sub", "/assets/sub/", "/assets/sub/index.html", "/assets/./sub/"} {
+		PerformRequest(router, http.MethodGet, target)
+		assert.Zero(t, open, target)
+	}
+}
