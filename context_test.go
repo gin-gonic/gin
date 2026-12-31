@@ -3561,6 +3561,19 @@ func TestContextDataFromReaderShortBody(t *testing.T) {
 	assert.True(t, c.IsAborted())
 }
 
+func TestContextDataFromReaderLongBody(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+
+	c.DataFromReader(http.StatusOK, 4, "application/octet-stream", strings.NewReader("partEXTRA"), nil)
+
+	assert.Equal(t, "4", w.Header().Get("Content-Length"))
+	assert.Equal(t, "part", w.Body.String())
+	require.Len(t, c.Errors, 1)
+	require.ErrorIs(t, c.Errors.Last().Err, http.ErrContentLength)
+	assert.True(t, c.IsAborted())
+}
+
 func TestContextRenderDataFromReader(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := CreateTestContext(w)

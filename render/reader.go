@@ -33,9 +33,26 @@ func (r Reader) Render(w http.ResponseWriter) (err error) {
 		r.Headers = headers //nolint:revive // intentional: local copy consumed by writeHeaders below
 	}
 	r.writeHeaders(w)
-	n, err := io.Copy(w, r.Reader)
-	if err == nil && n < r.ContentLength {
+	if r.ContentLength < 0 {
+		_, err = io.Copy(w, r.Reader)
+		return err
+	}
+
+	n, err := io.Copy(w, io.LimitReader(r.Reader, r.ContentLength))
+	if err != nil {
+		return err
+	}
+	if n < r.ContentLength {
 		return io.ErrUnexpectedEOF
+	}
+
+	// Check for surplus data without writing it to the response.
+	var extra [1]byte
+	if _, err = io.ReadFull(r.Reader, extra[:]); err == nil {
+		return http.ErrContentLength
+	}
+	if err == io.EOF {
+		return nil
 	}
 	return err
 }
