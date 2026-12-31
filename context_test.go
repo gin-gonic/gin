@@ -1237,7 +1237,11 @@ func TestContextPostFormParsesBodyOnly(t *testing.T) {
 	// Urlencoded body: query is not parsed into Request.Form, and a later
 	// ParseForm still merges body (first) and query values.
 	c, _ := CreateTestContext(httptest.NewRecorder())
-	c.Request = httptest.NewRequest(http.MethodPost, "/?page=2&both=query", strings.NewReader("foo=bar&both=body"))
+	c.Request = httptest.NewRequest(
+		http.MethodPost,
+		"/?page=2&both=query",
+		strings.NewReader("foo=bar&both=body"),
+	)
 	c.Request.Header.Set("Content-Type", MIMEPOSTForm)
 	assert.Equal(t, "bar", c.PostForm("foo"))
 	assert.Equal(t, "body", c.PostForm("both"))
