@@ -3,6 +3,7 @@ package gin
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -111,4 +112,46 @@ func TestStaticFSOnlyFilesFS(t *testing.T) {
 			assert.Equal(t, http.StatusNotFound, w.Code)
 		})
 	}
+}
+
+func TestStaticFSOpensRegularFileOnce(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hello"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "withindex"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "withindex", "index.html"), []byte("index"), 0o600))
+
+	opens := 0
+	counting := &mockFileSystem{open: func(name string) (http.File, error) {
+		opens++
+		return http.Dir(dir).Open(name)
+	}}
+	router := New()
+	router.StaticFS("/assets", counting)
+
+	w := PerformRequest(router, http.MethodGet, "/assets/hello.txt")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "hello", w.Body.String())
+	assert.Equal(t, 1, opens)
+
+	// Range and HEAD requests take the same single-open path.
+	req := httptest.NewRequest(http.MethodGet, "/assets/hello.txt", nil)
+	req.Header.Set("Range", "bytes=1-3")
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusPartialContent, w.Code)
+	assert.Equal(t, "ell", w.Body.String())
+	assert.Equal(t, 2, opens)
+
+	w = PerformRequest(router, http.MethodHead, "/assets/hello.txt")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, 3, opens)
+
+	// Directories still go through the file server for index.html.
+	w = PerformRequest(router, http.MethodGet, "/assets/withindex/")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "index", w.Body.String())
+
+	// The index.html redirect is preserved.
+	w = PerformRequest(router, http.MethodGet, "/assets/withindex/index.html")
+	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 }

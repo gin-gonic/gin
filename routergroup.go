@@ -5,6 +5,7 @@
 package gin
 
 import (
+	"io"
 	"net/http"
 	"path"
 	"regexp"
@@ -272,6 +273,20 @@ func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileS
 			// Reset index
 			c.index = -1
 			return
+		}
+		// Serve a regular file from the handle already open instead of
+		// closing it and letting the file server open it again. Anything
+		// the file server treats specially (directories and their
+		// index.html, trailing-slash and index.html redirects, Stat
+		// errors, non-seekable files) falls through to it unchanged.
+		if d, err := f.Stat(); err == nil && d.Mode().IsRegular() &&
+			!strings.HasSuffix(c.Request.URL.Path, "/") &&
+			!strings.HasSuffix(c.Request.URL.Path, "/index.html") {
+			if _, err := f.Seek(0, io.SeekCurrent); err == nil {
+				http.ServeContent(c.Writer, c.Request, d.Name(), d.ModTime(), f)
+				f.Close()
+				return
+			}
 		}
 		f.Close()
 
