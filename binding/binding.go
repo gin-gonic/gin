@@ -100,6 +100,8 @@ func Default(method, contentType string) Binding {
 	switch contentType {
 	case MIMEJSON:
 		return JSON
+	case MIMEPlain:
+		return Plain
 	case MIMEXML, MIMEXML2:
 		return XML
 	case MIMEPROTOBUF:
