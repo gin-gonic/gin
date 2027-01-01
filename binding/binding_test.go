@@ -178,6 +178,54 @@ func TestBindingDefault(t *testing.T) {
 	assert.Equal(t, BSON, Default(http.MethodPut, MIMEBSON))
 }
 
+func TestBindingNonPointerDestination(t *testing.T) {
+	// Passing a struct instead of a pointer is a mistake in the handler, but it
+	// must come back as an error: mapping would otherwise reach a field it
+	// cannot address and panic inside reflect.
+	multipartBody := &bytes.Buffer{}
+	writer := multipart.NewWriter(multipartBody)
+	require.NoError(t, writer.WriteField("foo", "bar"))
+	require.NoError(t, writer.Close())
+
+	newRequest := func(contentType string, body io.Reader) *http.Request {
+		req, err := http.NewRequest(http.MethodPost, "/?foo=bar", body)
+		require.NoError(t, err)
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		req.Header.Set("Foo", "bar")
+		return req
+	}
+
+	cases := []struct {
+		name   string
+		binder Binding
+		req    *http.Request
+	}{
+		{"query", Query, newRequest("", nil)},
+		{"form", Form, newRequest(MIMEPOSTForm, strings.NewReader("foo=bar"))},
+		{"form-urlencoded", FormPost, newRequest(MIMEPOSTForm, strings.NewReader("foo=bar"))},
+		{"multipart", FormMultipart, newRequest(writer.FormDataContentType(), bytes.NewReader(multipartBody.Bytes()))},
+		{"header", Header, newRequest("", nil)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var obj FooStruct
+			assert.NotPanics(t, func() {
+				assert.Error(t, tc.binder.Bind(tc.req, obj))
+			})
+		})
+	}
+
+	t.Run("uri", func(t *testing.T) {
+		var obj FooStruct
+		assert.NotPanics(t, func() {
+			assert.Error(t, Uri.BindUri(map[string][]string{"foo": {"bar"}}, obj))
+		})
+	})
+}
+
 func TestBindingJSONNilBody(t *testing.T) {
 	var obj FooStruct
 	req, _ := http.NewRequest(http.MethodPost, "/", nil)
