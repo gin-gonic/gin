@@ -220,7 +220,12 @@ func TestDefaultValidatorSliceReportsInputIndex(t *testing.T) {
 			}
 			lines := strings.Split(err.Error(), "\n")
 			if len(lines) != len(tt.want) {
-				t.Fatalf("attese %d righe di errore, ottenute %d: %v", len(tt.want), len(lines), err)
+				t.Fatalf(
+					"attese %d righe di errore, ottenute %d: %v",
+					len(tt.want),
+					len(lines),
+					err,
+				)
 			}
 			for i, prefix := range tt.want {
 				if !strings.HasPrefix(lines[i], prefix) {
