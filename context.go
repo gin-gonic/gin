@@ -1532,7 +1532,9 @@ func (c *Context) NegotiateFormat(offered ...string) string {
 	assert1(len(offered) > 0, "you must provide at least one offer")
 
 	if c.Accepted == nil {
-		c.Accepted = parseAccept(c.requestHeader("Accept"))
+		// Accept is a list header: its field lines combine in order (RFC 9110, section 5.2),
+		// so a client that sends two Accept lines offers the same media types as one line.
+		c.Accepted = parseAccept(strings.Join(c.Request.Header.Values("Accept"), ", "))
 	}
 	if len(c.Accepted) == 0 {
 		return offered[0]
