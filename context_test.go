@@ -1477,9 +1477,19 @@ func TestContextClientIPForwardedHeaderFormats(t *testing.T) {
 	}{
 		{"ipv4", "X-Forwarded-For", "192.168.8.39", "192.168.8.39"},
 		{"ipv6", "X-Forwarded-For", "240e:318:2f4a:de56::240", "240e:318:2f4a:de56::240"},
-		{"ipv6 in brackets", "X-Forwarded-For", "[240e:318:2f4a:de56::240]", "240e:318:2f4a:de56::240"},
+		{
+			"ipv6 in brackets",
+			"X-Forwarded-For",
+			"[240e:318:2f4a:de56::240]",
+			"240e:318:2f4a:de56::240",
+		},
 		{"ipv4 with port", "X-Forwarded-For", "192.168.8.39:38792", "192.168.8.39"},
-		{"ipv6 in brackets with port", "X-Forwarded-For", "[240e:318:2f4a:de56::240]:38792", "240e:318:2f4a:de56::240"},
+		{
+			"ipv6 in brackets with port",
+			"X-Forwarded-For",
+			"[240e:318:2f4a:de56::240]:38792",
+			"240e:318:2f4a:de56::240",
+		},
 		{"chain with port", "X-Forwarded-For", "1.1.1.1, 192.168.8.39:38792", "192.168.8.39"},
 		{"ipv6 is normalized", "X-Forwarded-For", "[2001:DB8::1]", "2001:db8::1"},
 		{"x-real-ip with port", "X-Real-IP", "192.168.8.39:38792", "192.168.8.39"},
