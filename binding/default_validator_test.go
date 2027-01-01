@@ -6,6 +6,7 @@ package binding
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -181,6 +182,55 @@ func TestDefaultValidator(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if err := tt.v.ValidateStruct(tt.obj); (err != nil) != tt.wantErr {
 				t.Errorf("defaultValidator.Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestDefaultValidatorSliceReportsInputIndex(t *testing.T) {
+	type item struct {
+		Name string `json:"name" binding:"required"`
+	}
+
+	tests := []struct {
+		name string
+		body string
+		want []string // prefissi attesi, uno per riga di errore
+	}{
+		{"primo non valido", `[{}, {"name":"ok"}]`, []string{"[0]:"}},
+		{"secondo non valido", `[{"name":"valid"},{}]`, []string{"[1]:"}},
+		{"ultimo non valido", `[{"name":"a"},{"name":"b"},{}]`, []string{"[2]:"}},
+		{"piu' elementi non validi", `[{},{"name":"ok"},{}]`, []string{"[0]:", "[2]:"}},
+		{"tutti validi", `[{"name":"a"},{"name":"b"}]`, nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var items []item
+			err := JSON.BindBody([]byte(tt.body), &items)
+
+			if len(tt.want) == 0 {
+				if err != nil {
+					t.Fatalf("errore inatteso: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("atteso un errore di validazione")
+			}
+			lines := strings.Split(err.Error(), "\n")
+			if len(lines) != len(tt.want) {
+				t.Fatalf(
+					"attese %d righe di errore, ottenute %d: %v",
+					len(tt.want),
+					len(lines),
+					err,
+				)
+			}
+			for i, prefix := range tt.want {
+				if !strings.HasPrefix(lines[i], prefix) {
+					t.Errorf("riga %d: atteso prefisso %q, ottenuto %q", i, prefix, lines[i])
+				}
 			}
 		})
 	}
