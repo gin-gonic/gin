@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"slices"
@@ -894,11 +895,17 @@ func serveError(c *Context, code int, defaultMessage []byte) {
 func redirectTrailingSlash(c *Context) {
 	req := c.Request
 	p := req.URL.Path
+	// Routing matched the escaped path, so build the redirect from it too;
+	// otherwise an encoded slash (%2F) would turn into a real path separator.
+	escaped := c.engine.UseEscapedPath || (c.engine.UseRawPath && req.URL.RawPath != "")
+	if escaped {
+		p = req.URL.EscapedPath()
+	}
 	if prefix := path.Clean(c.Request.Header.Get("X-Forwarded-Prefix")); prefix != "." {
 		prefix = sanitizePathChars(prefix)
 		prefix = removeRepeatedChar(prefix, '/')
 
-		p = prefix + "/" + req.URL.Path
+		p = prefix + "/" + p
 		// Keep the redirect target rooted at this server. Sanitizing can leave a
 		// prefix that is empty or has no leading slash, and then p starts with
 		// "//", which a client reads as a host, or with a path segment, which it
@@ -908,6 +915,12 @@ func redirectTrailingSlash(c *Context) {
 	req.URL.Path = p + "/"
 	if length := len(p); length > 1 && p[length-1] == '/' {
 		req.URL.Path = p[:length-1]
+	}
+	if escaped {
+		if unescaped, err := url.PathUnescape(req.URL.Path); err == nil {
+			req.URL.RawPath = req.URL.Path
+			req.URL.Path = unescaped
+		}
 	}
 	redirectRequest(c)
 }
