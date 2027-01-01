@@ -197,6 +197,11 @@ func TestBindingNonPointerDestination(t *testing.T) {
 		return req
 	}
 
+	multipartRequest := newRequest(
+		writer.FormDataContentType(),
+		bytes.NewReader(multipartBody.Bytes()),
+	)
+
 	cases := []struct {
 		name   string
 		binder Binding
@@ -205,7 +210,7 @@ func TestBindingNonPointerDestination(t *testing.T) {
 		{"query", Query, newRequest("", nil)},
 		{"form", Form, newRequest(MIMEPOSTForm, strings.NewReader("foo=bar"))},
 		{"form-urlencoded", FormPost, newRequest(MIMEPOSTForm, strings.NewReader("foo=bar"))},
-		{"multipart", FormMultipart, newRequest(writer.FormDataContentType(), bytes.NewReader(multipartBody.Bytes()))},
+		{"multipart", FormMultipart, multipartRequest},
 		{"header", Header, newRequest("", nil)},
 	}
 
