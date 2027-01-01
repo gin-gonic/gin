@@ -1490,7 +1490,7 @@ type Negotiate struct {
 
 // Negotiate calls different Render according to acceptable Accept format.
 func (c *Context) Negotiate(code int, config Negotiate) {
-	switch c.NegotiateFormat(config.Offered...) {
+	switch strings.ToLower(c.NegotiateFormat(config.Offered...)) {
 	case binding.MIMEJSON:
 		data := chooseData(config.JSONData, config.Data)
 		c.JSON(code, data)
@@ -1539,14 +1539,13 @@ func (c *Context) NegotiateFormat(offered ...string) string {
 	}
 	for _, accepted := range c.Accepted {
 		for _, offer := range offered {
-			// According to RFC 2616 and RFC 2396, non-ASCII characters are not allowed in headers,
-			// therefore we can just iterate over the string without casting it into []rune
+			// Media type and subtype tokens are case-insensitive (RFC 9110, section 8.3.1).
 			i := 0
 			for ; i < len(accepted) && i < len(offer); i++ {
 				if accepted[i] == '*' || offer[i] == '*' {
 					return offer
 				}
-				if accepted[i] != offer[i] {
+				if accepted[i] != offer[i] && lowerASCII(accepted[i]) != lowerASCII(offer[i]) {
 					break
 				}
 			}
