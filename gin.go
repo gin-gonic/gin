@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -571,8 +572,7 @@ func (engine *Engine) validateHeader(header string) (clientIP string, valid bool
 	}
 	items := strings.Split(header, ",")
 	for i, item := range slices.Backward(items) {
-		ipStr := strings.TrimSpace(item)
-		ip := net.ParseIP(ipStr)
+		ip := parseForwardedIP(item)
 		if ip == nil {
 			break
 		}
@@ -580,10 +580,31 @@ func (engine *Engine) validateHeader(header string) (clientIP string, valid bool
 		// X-Forwarded-For is appended by proxy
 		// Check IPs in reverse order and stop when find untrusted proxy
 		if (i == 0) || (!engine.isTrustedProxy(ip)) {
-			return ipStr, true
+			return ip.String(), true
 		}
 	}
 	return "", false
+}
+
+// parseForwardedIP parses an address found in a forwarded header.
+// Besides a plain IP, it accepts the forms some proxies produce:
+// "[ipv6]", "ipv4:port" and "[ipv6]:port". The port is discarded.
+// It returns nil if the value is not a valid IP address.
+func parseForwardedIP(s string) net.IP {
+	s = strings.TrimSpace(s)
+	if ip := net.ParseIP(s); ip != nil {
+		return ip
+	}
+	if host, port, err := net.SplitHostPort(s); err == nil {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return nil
+		}
+		return net.ParseIP(host)
+	}
+	if len(s) > 2 && s[0] == '[' && s[len(s)-1] == ']' {
+		return net.ParseIP(s[1 : len(s)-1])
+	}
+	return nil
 }
 
 // updateRouteTree do update to the route tree recursively
