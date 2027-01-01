@@ -24,6 +24,7 @@ var cleanTests = []cleanPathTest{
 	{"/a/b/c", "/a/b/c"},
 	{"/abc/", "/abc/"},
 	{"/a/b/c/", "/a/b/c/"},
+	{"/api/.well-known/file.json", "/api/.well-known/file.json"},
 
 	// missing root
 	{"", "/"},
@@ -31,6 +32,7 @@ var cleanTests = []cleanPathTest{
 	{"abc", "/abc"},
 	{"abc/def", "/abc/def"},
 	{"a/b/c", "/a/b/c"},
+	{"abc//def/ghi", "/abc/def/ghi"},
 
 	// Remove doubled slash
 	{"//", "/"},
