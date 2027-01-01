@@ -774,7 +774,7 @@ func TestContextCopyDetachesRequestContext(t *testing.T) {
 	// Cancelling the original request must not cancel the copy, which is
 	// documented as safe to use outside the request's scope.
 	cancel()
-	assert.ErrorIs(t, c.Err(), context.Canceled)
+	require.ErrorIs(t, c.Err(), context.Canceled)
 	assert.Nil(t, cp.Done())
 	select {
 	case <-cp.Request.Context().Done():
