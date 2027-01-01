@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/stretchr/testify/assert"
 )
 
 func TestContextNegotiateFormatCombinesAcceptFieldLines(t *testing.T) {
@@ -25,9 +23,13 @@ func TestContextNegotiateFormatCombinesAcceptFieldLines(t *testing.T) {
 
 	single := CreateTestContextOnly(httptest.NewRecorder(), New())
 	single.Request = newRequest("text/html, application/json")
-	assert.Equal(t, MIMEJSON, single.NegotiateFormat(MIMEJSON))
+	if got := single.NegotiateFormat(MIMEJSON); got != MIMEJSON {
+		t.Errorf("one Accept line: got %q, want %q", got, MIMEJSON)
+	}
 
 	separate := CreateTestContextOnly(httptest.NewRecorder(), New())
 	separate.Request = newRequest("text/html", "application/json")
-	assert.Equal(t, MIMEJSON, separate.NegotiateFormat(MIMEJSON))
+	if got := separate.NegotiateFormat(MIMEJSON); got != MIMEJSON {
+		t.Errorf("two Accept lines: got %q, want %q", got, MIMEJSON)
+	}
 }
