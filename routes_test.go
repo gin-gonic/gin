@@ -395,6 +395,7 @@ func TestRouteRedirectFixedPath(t *testing.T) {
 
 	router.GET("/path", func(c *Context) {})
 	router.GET("/Path2", func(c *Context) {})
+	router.GET("/files/:dir/*path", func(c *Context) {})
 	router.POST("/PATH3", func(c *Context) {})
 	router.POST("/Path4/", func(c *Context) {})
 
@@ -404,6 +405,10 @@ func TestRouteRedirectFixedPath(t *testing.T) {
 
 	w = PerformRequest(router, http.MethodGet, "/path2")
 	assert.Equal(t, "/Path2", w.Header().Get("Location"))
+	assert.Equal(t, http.StatusMovedPermanently, w.Code)
+
+	w = PerformRequest(router, http.MethodGet, "/FILES/Docs")
+	assert.Equal(t, "/files/Docs/", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
 	w = PerformRequest(router, http.MethodPost, "/path3")
