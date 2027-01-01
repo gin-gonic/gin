@@ -508,7 +508,7 @@ walk: // Outer loop for walking the tree
 					for end < len(path) && path[end] != '/' {
 						end++
 					}
-					
+
 					// A param must capture a non-empty segment. An empty
 					// segment (e.g. "/user//action" for "/user/:id/action")
 					// does not match; roll back to the last valid
