@@ -1468,6 +1468,42 @@ func TestContextClientIPWithSingleHeader(t *testing.T) {
 	assert.Equal(t, "1.2.3.4", c.ClientIP())
 }
 
+func TestContextClientIPForwardedHeaderFormats(t *testing.T) {
+	tests := []struct {
+		name   string
+		header string
+		value  string
+		want   string
+	}{
+		{"ipv4", "X-Forwarded-For", "192.168.8.39", "192.168.8.39"},
+		{"ipv6", "X-Forwarded-For", "240e:318:2f4a:de56::240", "240e:318:2f4a:de56::240"},
+		{"ipv6 in brackets", "X-Forwarded-For", "[240e:318:2f4a:de56::240]", "240e:318:2f4a:de56::240"},
+		{"ipv4 with port", "X-Forwarded-For", "192.168.8.39:38792", "192.168.8.39"},
+		{"ipv6 in brackets with port", "X-Forwarded-For", "[240e:318:2f4a:de56::240]:38792", "240e:318:2f4a:de56::240"},
+		{"chain with port", "X-Forwarded-For", "1.1.1.1, 192.168.8.39:38792", "192.168.8.39"},
+		{"ipv6 is normalized", "X-Forwarded-For", "[2001:DB8::1]", "2001:db8::1"},
+		{"x-real-ip with port", "X-Real-IP", "192.168.8.39:38792", "192.168.8.39"},
+		{"invalid port", "X-Forwarded-For", "1.2.3.4:abc", localhostIP},
+		{"unclosed bracket", "X-Forwarded-For", "[::1", localhostIP},
+		{"empty brackets", "X-Forwarded-For", "[]", localhostIP},
+		{"hostname with port", "X-Forwarded-For", "abc:80", localhostIP},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := CreateTestContext(httptest.NewRecorder())
+			c.Request, _ = http.NewRequest(http.MethodGet, "/test", nil)
+			c.Request.Header.Set(tt.header, tt.value)
+			c.Request.RemoteAddr = localhostIP + ":1234"
+			c.engine.ForwardedByClientIP = true
+			c.engine.RemoteIPHeaders = []string{"X-Forwarded-For", "X-Real-IP"}
+			require.NoError(t, c.engine.SetTrustedProxies([]string{localhostIP}))
+
+			assert.Equal(t, tt.want, c.ClientIP())
+		})
+	}
+}
+
 // Tests that the response is serialized as Secure JSON
 // and Content-Type is set to application/json
 func TestContextRenderSecureJSON(t *testing.T) {
