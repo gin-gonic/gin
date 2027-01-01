@@ -99,6 +99,17 @@ func cleanPath(p string) string {
 				w++
 			}
 
+			// If the element is already in place, find its end without
+			// calling bufApp for each byte.
+			if len(buf) == 0 && w == r {
+				w++ // The first byte is not a slash.
+				for w < n && p[w] != '/' {
+					w++
+				}
+				r = w + 1 // Skip the separator.
+				continue
+			}
+
 			// Copy element
 			for r < n && p[r] != '/' {
 				bufApp(&buf, p, w, p[r])

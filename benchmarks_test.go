@@ -17,6 +17,21 @@ func BenchmarkOneRoute(b *testing.B) {
 	runRequest(b, router, http.MethodGet, "/ping")
 }
 
+func BenchmarkRemoveExtraSlash(b *testing.B) {
+	router := New()
+	router.RemoveExtraSlash = true
+	router.GET("/api/v1/users/:id/profile", func(c *Context) {})
+	for _, tc := range []struct{ name, path string }{
+		{"shortID", "/api/v1/users/42/profile"},
+		{"uuid", "/api/v1/users/12345678-1234-1234-1234-123456789abc/profile"},
+		{"extraSlash", "/api//v1/users/42/profile"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			runRequest(b, router, http.MethodGet, tc.path)
+		})
+	}
+}
+
 func BenchmarkRecoveryMiddleware(b *testing.B) {
 	router := New()
 	router.Use(Recovery())
