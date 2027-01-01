@@ -404,6 +404,19 @@ func setWithProperType(
 		if _, ok := reflect.TypeAssert[time.Duration](value); ok {
 			return setTimeDuration(val, value)
 		}
+		if err := setIntField(val, 64, value); err != nil && value.Type().Name() != "int64" {
+			// A defined int64 type may be based on time.Duration
+			// (e.g. type Timeout time.Duration). Such types do not
+			// inherit time.Duration's identity, so fall back to
+			// parsing a duration string. Numeric values keep
+			// parsing as plain integers above, and plain int64
+			// fields keep rejecting duration strings.
+			if derr := setTimeDuration(val, value); derr == nil {
+				return nil
+			}
+		} else {
+			return err
+		}
 		return setIntField(val, 64, value)
 	case reflect.Uint:
 		return setUintField(val, 0, value)
@@ -428,6 +441,16 @@ func setWithProperType(
 		case time.Time:
 			return setTimeField(val, field, value)
 		case multipart.FileHeader:
+			return nil
+		}
+		if value.Type().ConvertibleTo(reflect.TypeFor[time.Time]()) {
+			// Defined type based on time.Time, e.g.
+			// type CreatedAt time.Time.
+			tmp := reflect.New(reflect.TypeFor[time.Time]()).Elem()
+			if err := setTimeField(val, field, tmp); err != nil {
+				return err
+			}
+			value.Set(tmp.Convert(value.Type()))
 			return nil
 		}
 		return json.API.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())
@@ -573,7 +596,7 @@ func setTimeDuration(val string, value reflect.Value) error {
 	if err != nil {
 		return err
 	}
-	value.Set(reflect.ValueOf(d))
+	value.SetInt(int64(d))
 	return nil
 }
 

@@ -306,6 +306,38 @@ func TestMappingTimeDuration(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestMappingDefinedTimeAndDurationTypes(t *testing.T) {
+	type Timeout time.Duration
+	type CreatedAt time.Time
+
+	var s struct {
+		Timeout   Timeout   `form:"timeout"`
+		CreatedAt CreatedAt `form:"created_at"`
+		Plain     int64     `form:"plain"`
+		Count     Timeout   `form:"count"`
+	}
+
+	err := mapForm(&s, formSource{
+		"timeout":    {"5s"},
+		"created_at": {"2027-01-01T00:00:00Z"},
+		"plain":      {"42"},
+		"count":      {"7"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, Timeout(5*time.Second), s.Timeout)
+	assert.Equal(t, CreatedAt(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)), s.CreatedAt)
+	assert.Equal(t, int64(42), s.Plain)
+	// Numeric values for a defined duration type still parse as integers.
+	assert.Equal(t, Timeout(7), s.Count)
+
+	// Plain int64 fields still reject duration strings.
+	var plain struct {
+		Plain int64 `form:"plain"`
+	}
+	err = mapForm(&plain, formSource{"plain": {"5s"}})
+	require.Error(t, err)
+}
+
 func TestMappingSlice(t *testing.T) {
 	var s struct {
 		Slice []int `form:"slice,default=9"`
