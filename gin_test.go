@@ -522,6 +522,28 @@ func TestNoRouteWithoutGlobalHandlers(t *testing.T) {
 	compareFunc(t, router.allNoRoute[1], middleware0)
 }
 
+func TestNoRouteHasNoParamsFromPartiallyMatchedRoute(t *testing.T) {
+	router := New()
+	router.GET("/users/:id/edit", func(c *Context) {})
+
+	var gotID string
+	var gotParams Params
+	router.NoRoute(func(c *Context) {
+		gotID = c.Param("id")
+		gotParams = c.Params
+		c.Status(http.StatusNotFound)
+	})
+
+	for _, path := range []string{"/users/5/delete", "/users/5", "/nothing"} {
+		gotID, gotParams = "", nil
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		assert.Equal(t, http.StatusNotFound, w.Code)
+		assert.Empty(t, gotID, path)
+		assert.Empty(t, gotParams, path)
+	}
+}
+
 func TestNoRouteWithGlobalHandlers(t *testing.T) {
 	var middleware0 HandlerFunc = func(c *Context) {}
 	var middleware1 HandlerFunc = func(c *Context) {}

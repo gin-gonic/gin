@@ -821,10 +821,10 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 		root := t[i].root
 		// Find route in tree
 		value := root.getValue(rPath, c.params, c.skippedNodes, unescape)
-		if value.params != nil {
-			c.Params = *value.params
-		}
 		if value.handlers != nil {
+			if value.params != nil {
+				c.Params = *value.params
+			}
 			c.handlers = value.handlers
 			c.fullPath = value.fullPath
 			c.Next()
