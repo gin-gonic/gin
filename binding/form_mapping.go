@@ -89,7 +89,13 @@ func (form formSource) TrySet(
 }
 
 func mappingByPtr(ptr any, setter setter, tag string) error {
-	_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag, nil)
+	value := reflect.ValueOf(ptr)
+	if kind := value.Kind(); kind != reflect.Pointer && kind != reflect.Map {
+		// Walk over the value without a pointer to write through, mapping would
+		// reach a field it cannot address and panic in reflect.
+		return fmt.Errorf("%s binding requires a pointer, got %T", tag, ptr)
+	}
+	_, err := mapping(value, emptyField, setter, tag, nil)
 	return err
 }
 
