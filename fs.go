@@ -5,8 +5,11 @@
 package gin
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"os"
+	"syscall"
 )
 
 // OnlyFilesFS implements an http.FileSystem without `Readdir` functionality.
@@ -33,6 +36,24 @@ type neutralizedReaddirFile struct {
 func (n neutralizedReaddirFile) Readdir(_ int) ([]os.FileInfo, error) {
 	// this disables directory listing
 	return nil, nil
+}
+
+// SyscallConn implements the syscall.Conn interface. The net package needs it to
+// send a wrapped file with sendfile(2).
+func (n neutralizedReaddirFile) SyscallConn() (syscall.RawConn, error) {
+	if f, ok := n.File.(*os.File); ok {
+		return f.SyscallConn()
+	}
+	return nil, errors.ErrUnsupported
+}
+
+// isOSFile reports whether r is an *os.File, as it is or wrapped by OnlyFilesFS.
+func isOSFile(r io.Reader) bool {
+	if n, ok := r.(neutralizedReaddirFile); ok {
+		r = n.File
+	}
+	_, ok := r.(*os.File)
+	return ok
 }
 
 // Dir returns an http.FileSystem that can be used by http.FileServer().
