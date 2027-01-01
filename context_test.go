@@ -2190,6 +2190,24 @@ func TestContextNegotiationFormatWithAccept(t *testing.T) {
 	assert.Empty(t, c.NegotiateFormat(MIMEJSON))
 }
 
+func TestContextNegotiationMediaTypeCase(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	c.Request.Header.Set("Accept", "Application/XML, TEXT/*")
+
+	assert.Equal(t, MIMEXML, c.NegotiateFormat(MIMEHTML, MIMEXML))
+	assert.Equal(t, MIMEHTML, c.NegotiateFormat(MIMEHTML))
+	assert.Empty(t, c.NegotiateFormat(MIMEJSON))
+
+	c.SetAccepted(MIMEJSON)
+	const offered = "Application/Json"
+	assert.Equal(t, offered, c.NegotiateFormat(offered))
+	c.Negotiate(http.StatusOK, Negotiate{Offered: []string{offered}, Data: H{"foo": "bar"}})
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"foo":"bar"}`, w.Body.String())
+}
+
 func TestContextNegotiationFormatWithWildcardAccept(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)

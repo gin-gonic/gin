@@ -160,6 +160,13 @@ func resolveAddress(addr []string) string {
 	}
 }
 
+func lowerASCII(b byte) byte {
+	if 'A' <= b && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
 // isASCII reports whether s contains only ASCII characters.
 // See https://stackoverflow.com/questions/53069040/checking-a-string-contains-only-ascii-characters.
 func isASCII(s string) bool {
