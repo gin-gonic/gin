@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func init() {
@@ -179,6 +181,56 @@ func TestLoggerWithFormatter(t *testing.T) {
 	assert.Contains(t, buffer.String(), "a=100")
 }
 
+func TestLoggerBodySize(t *testing.T) {
+	var sizes []int
+	logger := LoggerWithFormatter(func(param LogFormatterParams) string {
+		sizes = append(sizes, param.BodySize)
+		return ""
+	})
+
+	router := New()
+	router.GET("/status", func(c *Context) {
+		c.Next()
+		// Logging must not commit the response before outer middleware returns.
+		assert.False(t, c.Writer.Written())
+	}, logger, func(c *Context) {
+		c.Status(http.StatusNoContent)
+	})
+	router.GET("/explicit", logger, func(c *Context) {
+		c.Status(http.StatusNoContent)
+		c.Writer.WriteHeaderNow()
+	})
+	router.GET("/body", logger, func(c *Context) {
+		c.String(http.StatusOK, "gin")
+	})
+
+	PerformRequest(router, http.MethodGet, "/status")
+	PerformRequest(router, http.MethodGet, "/explicit")
+	PerformRequest(router, http.MethodGet, "/body")
+	assert.Equal(t, []int{0, 0, 3}, sizes)
+}
+
+func TestLoggerBodySizeAfterHijack(t *testing.T) {
+	size := noWritten
+	router := New()
+	router.Use(LoggerWithFormatter(func(param LogFormatterParams) string {
+		size = param.BodySize
+		return ""
+	}))
+	router.GET("/", func(c *Context) {
+		assert.Equal(t, noWritten, c.Writer.Size())
+		_, _, err := c.Writer.Hijack()
+		require.NoError(t, err)
+		// Hijack already marks the writer as written before the logger runs.
+		assert.Zero(t, c.Writer.Size())
+	})
+
+	w := &mockHijacker{ResponseRecorder: httptest.NewRecorder()}
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	assert.True(t, w.hijacked)
+	assert.Zero(t, size)
+}
+
 func TestLoggerWithConfigFormatting(t *testing.T) {
 	var gotParam LogFormatterParams
 	var gotKeys map[any]any
@@ -223,6 +275,7 @@ func TestLoggerWithConfigFormatting(t *testing.T) {
 	assert.NotNil(t, gotParam.Request)
 	assert.NotEmpty(t, gotParam.TimeStamp)
 	assert.Equal(t, 200, gotParam.StatusCode)
+	assert.Zero(t, gotParam.BodySize)
 	assert.NotEmpty(t, gotParam.Latency)
 	assert.Equal(t, "20.20.20.20", gotParam.ClientIP)
 	assert.Equal(t, http.MethodGet, gotParam.Method)

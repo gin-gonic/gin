@@ -393,6 +393,10 @@ func LoggerWithConfig(conf LoggerConfig) HandlerFunc {
 		param.ErrorMessage = c.Errors.ByType(ErrorTypePrivate).String()
 
 		param.BodySize = c.Writer.Size()
+		// The engine may still be waiting to write the headers after middleware returns.
+		if param.BodySize == noWritten {
+			param.BodySize = 0
+		}
 
 		if raw != "" && !conf.SkipQueryString {
 			path = path + "?" + raw

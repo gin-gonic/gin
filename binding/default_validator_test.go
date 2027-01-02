@@ -167,6 +167,15 @@ func TestDefaultValidator(t *testing.T) {
 			&[]*exampleStruct{{A: "12345678", B: 1}},
 			false,
 		},
+		{"validate nil *struct", &defaultValidator{}, (*exampleStruct)(nil), false},
+		{"validate **struct to nil", &defaultValidator{}, new(*exampleStruct), false},
+		{"validate []*struct with nil element", &defaultValidator{}, []*exampleStruct{nil}, false},
+		{
+			"validate *[]*struct with nil element failed",
+			&defaultValidator{},
+			&[]*exampleStruct{nil, {A: "12345678", B: 0}},
+			true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

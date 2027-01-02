@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -976,6 +977,41 @@ func TestContextDefaultQueryOnEmptyRequest(t *testing.T) {
 	})
 }
 
+func TestContextPostFormOnEmptyRequest(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder()) // here c.Request == nil
+	assert.NotPanics(t, func() {
+		value, ok := c.GetPostForm("NoKey")
+		assert.False(t, ok)
+		assert.Empty(t, value)
+	})
+	assert.NotPanics(t, func() {
+		assert.Equal(t, "nada", c.DefaultPostForm("NoKey", "nada"))
+	})
+	assert.NotPanics(t, func() {
+		assert.Empty(t, c.PostForm("NoKey"))
+	})
+	assert.NotPanics(t, func() {
+		values, ok := c.GetPostFormArray("NoKey")
+		assert.False(t, ok)
+		assert.Empty(t, values)
+	})
+	assert.NotPanics(t, func() {
+		dicts, ok := c.GetPostFormMap("NoKey")
+		assert.False(t, ok)
+		assert.Empty(t, dicts)
+	})
+}
+
+func TestContextPostFormMalformedMultipart(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", strings.NewReader("not multipart"))
+	c.Request.Header.Set("Content-Type", "multipart/form-data; boundary=xxx")
+
+	assert.NotPanics(t, func() {
+		assert.Empty(t, c.PostForm("NoKey"))
+	})
+}
+
 func TestContextQueryAndPostForm(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	body := strings.NewReader("foo=bar&page=11&both=&foo=second")
@@ -1072,6 +1108,51 @@ func TestContextQueryAndPostForm(t *testing.T) {
 
 	dicts = c.QueryMap("nokey")
 	assert.Empty(t, dicts)
+}
+
+func TestContextMapKeyCollisions(t *testing.T) {
+	const data = "filter[price][min]=10&filter[price][max]=50&" +
+		"filter[sort]=name&filter[sort]=date&filter[sort][dir]=desc"
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/?"+data, strings.NewReader(data))
+	c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+
+	// Prefer the exact key, otherwise use the lexicographically first full key.
+	want := map[string]string{"price": "50", "sort": "name"}
+	for range 10 {
+		require.Equal(t, want, c.QueryMap("filter"))
+		require.Equal(t, want, c.PostFormMap("filter"))
+	}
+
+	// Keys that only look like bracket notation are ignored.
+	got, ok := getMapFromFormData(map[string][]string{
+		"filter[abc": {"value"},
+		"filter[]x":  {"value"},
+	}, "filter")
+	require.False(t, ok)
+	require.Empty(t, got)
+}
+
+func TestContextPostFormMapEmptyValues(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/",
+		strings.NewReader("filter[price]=10&filter[nested][value]=ok"))
+	c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+
+	// Populate formCache before simulating middleware that strips form values.
+	require.Equal(t, map[string]string{"price": "10", "nested": "ok"}, c.PostFormMap("filter"))
+
+	c.Request.PostForm["filter[price]"] = []string{}
+	c.Request.PostForm["filter[nested][value]"] = []string{}
+	got, ok := c.GetPostFormMap("filter")
+	require.False(t, ok)
+	require.Empty(t, got)
+
+	// An empty exact key must not hide a nested value with the same subkey.
+	c.Request.PostForm["filter[price][max]"] = []string{"50"}
+	got, ok = c.GetPostFormMap("filter")
+	require.True(t, ok)
+	require.Equal(t, map[string]string{"price": "50"}, got)
 }
 
 func TestContextPostFormQueryMethod(t *testing.T) {
@@ -1680,6 +1761,25 @@ func TestContextRenderString(t *testing.T) {
 	assert.Equal(t, "text/plain; charset=utf-8", w.Header().Get("Content-Type"))
 }
 
+func TestContextRenderStringAllocs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping malloc count in short mode")
+	}
+
+	if runtime.GOMAXPROCS(0) > 1 {
+		t.Skip("skipping malloc count; GOMAXPROCS>1")
+	}
+
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+
+	allocs := testing.AllocsPerRun(100, func() {
+		w.Body.Reset()
+		c.String(http.StatusOK, "test")
+	})
+	assert.InDelta(t, 0, allocs, 0.01)
+}
+
 // Tests that no String is rendered if code is 204
 func TestContextRenderNoContentString(t *testing.T) {
 	w := httptest.NewRecorder()
@@ -1993,6 +2093,23 @@ func TestContextNegotiationWithJSON(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t, `{"foo":"bar"}`, w.Body.String())
 	assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
+}
+
+func TestContextNegotiationWithRepeatedAccept(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	c.Request.Header.Add("Accept", MIMEHTML)
+	c.Request.Header.Add("Accept", "text/plain, application/json")
+
+	c.Negotiate(http.StatusOK, Negotiate{
+		Offered: []string{MIMEJSON},
+		Data:    H{"ok": true},
+	})
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"ok":true}`, w.Body.String())
+	assert.Equal(t, []string{MIMEHTML, MIMEPlain, MIMEJSON}, c.Accepted)
 }
 
 func TestContextNegotiationWithXML(t *testing.T) {
@@ -3929,6 +4046,21 @@ func TestCreateTestContextWithRouteParams(t *testing.T) {
 	assert.Equal(t, "hello gin", w.Body.String())
 }
 
+func TestCreateTestContextStatusRequiresFlush(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+
+	// Status() buffers the code but does not flush to the ResponseWriter
+	c.Status(http.StatusCreated)
+	assert.Equal(t, http.StatusCreated, c.Writer.Status())
+	assert.Equal(t, http.StatusOK, w.Code, "status not yet flushed to recorder")
+
+	// After WriteHeaderNow, the recorder observes the status code
+	c.Writer.WriteHeaderNow()
+	assert.Equal(t, http.StatusCreated, w.Code)
+}
+
 type interceptedWriter struct {
 	ResponseWriter
 	b *bytes.Buffer
@@ -4291,6 +4423,31 @@ func TestGetMapFromFormData(t *testing.T) {
 			},
 			found: true,
 		},
+		{
+			name: "Empty slices are skipped",
+			data: map[string][]string{
+				"ids[empty]":         {},
+				"ids[nested][empty]": {},
+				"ids[a]":             {"hi"},
+				"ids[b][nested]":     {"3.14"},
+			},
+			key: "ids",
+			expected: map[string]string{
+				"a": "hi",
+				"b": "3.14",
+			},
+			found: true,
+		},
+		{
+			name: "Only empty slices",
+			data: map[string][]string{
+				"ids[exact]":         {},
+				"ids[nested][empty]": {},
+			},
+			key:      "ids",
+			expected: map[string]string{},
+			found:    false,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -4385,4 +4542,61 @@ func BenchmarkGetMapFromFormData(b *testing.B) {
 			}
 		})
 	}
+}
+
+func TestWildcardParamUnicodeConcurrency(t *testing.T) {
+	router := New()
+
+	var mu sync.Mutex
+	var errs []string
+
+	router.GET("/user/:name", func(c *Context) {
+		name := c.Param("name")
+		if name == "" {
+			mu.Lock()
+			errs = append(errs, "name param is empty")
+			mu.Unlock()
+		}
+	})
+
+	router.GET("/files/*filepath", func(c *Context) {
+		filepath := c.Param("filepath")
+		if filepath == "" {
+			mu.Lock()
+			errs = append(errs, "filepath param is empty")
+			mu.Unlock()
+		}
+	})
+
+	var wg sync.WaitGroup
+	paths := []string{
+		"/user/जयेश",
+		"/files/🎉/photo.png",
+		"/user/こんにちは",
+	}
+
+	for range 20 {
+		wg.Go(func() {
+			for _, p := range paths {
+				req, err := http.NewRequest(http.MethodGet, p, nil)
+				if err != nil {
+					mu.Lock()
+					errs = append(errs, "failed to create request: "+err.Error())
+					mu.Unlock()
+					continue
+				}
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
+
+				if w.Code != http.StatusOK {
+					mu.Lock()
+					errs = append(errs, "status code is not 200")
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	wg.Wait()
+
+	assert.Empty(t, errs)
 }
