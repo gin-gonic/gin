@@ -1221,6 +1221,8 @@ func (c *Context) SetCookie(
 // The provided cookie must have a valid Name. Invalid cookies may be silently dropped.
 // An unset or default SameSite uses the mode set with SetSameSite.
 func (c *Context) SetCookieData(cookie *http.Cookie) {
+	cookieCopy := *cookie
+	cookie = &cookieCopy
 	if cookie.Path == "" {
 		cookie.Path = "/"
 	}
