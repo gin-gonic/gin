@@ -317,7 +317,7 @@ func TestRouteRedirectTrailingSlash(t *testing.T) {
 		"/path2",
 		header{Key: "X-Forwarded-Prefix", Value: "../../gin-gonic.com"},
 	)
-	assert.Equal(t, "/gin-goniccom/path2/", w.Header().Get("Location"))
+	assert.Equal(t, "/gin-gonic.com/path2/", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
 	w = PerformRequest(
@@ -326,7 +326,7 @@ func TestRouteRedirectTrailingSlash(t *testing.T) {
 		"/path2",
 		header{Key: "X-Forwarded-Prefix", Value: "/../../gin-gonic.com"},
 	)
-	assert.Equal(t, "/gin-goniccom/path2/", w.Header().Get("Location"))
+	assert.Equal(t, "/gin-gonic.com/path2/", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
 	w = PerformRequest(
@@ -335,7 +335,7 @@ func TestRouteRedirectTrailingSlash(t *testing.T) {
 		"/path/",
 		header{Key: "X-Forwarded-Prefix", Value: "https://gin-gonic.com/#"},
 	)
-	assert.Equal(t, "/https/gin-goniccom/path", w.Header().Get("Location"))
+	assert.Equal(t, "/https/gin-gonic.com/path", w.Header().Get("Location"))
 	assert.Equal(t, http.StatusMovedPermanently, w.Code)
 
 	w = PerformRequest(
@@ -445,6 +445,43 @@ func TestRedirectTrailingSlashSecurity(t *testing.T) {
 			assert.Equal(t, http.StatusMovedPermanently, tw.Code)
 			assert.Equal(t, "http://victim.com/api/path", tw.Header().Get("Location"))
 		})
+}
+
+func TestRedirectTrailingSlashPrefixChars(t *testing.T) {
+	router := New()
+	require.NoError(t, router.SetTrustedProxies([]string{"10.0.0.0/8"}))
+	router.GET("/path", func(c *Context) {})
+
+	for _, tt := range []struct{ prefix, want string }{
+		{"/my_app/v1.2", "/my_app/v1.2/path"},
+		{"/~user", "/~user/path"},
+		{"/.hidden/", "/.hidden/path"},
+		{"/a..b", "/a..b/path"},
+		{"/api/../admin", "/admin/path"},
+		{"/../..", "/path"},
+		{"/.", "/path"},
+		// Removing a character must not leave a ".." segment.
+		{"/api/.%./admin", "/admin/path"},
+		{"/.%./.%./api", "/api/path"},
+		{"//evil.com", "/evil.com/path"},
+		{"/.//evil.com", "/evil.com/path"},
+		{`/\evil.com`, "/evil.com/path"},
+		{"%", "/path"},
+		// Repeated slashes are collapsed.
+		{"/a//b///c////", "/a/b/c/path"},
+		{"///", "/path"},
+	} {
+		t.Run(tt.prefix, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/path/", nil)
+			req.RemoteAddr = "10.1.2.3:12345"
+			req.Header.Set("X-Forwarded-Prefix", tt.prefix)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusMovedPermanently, w.Code)
+			assert.Equal(t, tt.want, w.Header().Get("Location"))
+		})
+	}
 }
 
 func TestRouteRedirectFixedPath(t *testing.T) {
