@@ -141,7 +141,9 @@ func TestReaderRenderSharedLowercaseContentLength(t *testing.T) {
 		for length := 10; length < 110; length++ {
 			wg.Go(func() {
 				got, err := render(headers, length)
-				assert.NoError(t, err)
+				if err != nil {
+					t.Error(err)
+				}
 				assert.Equal(t, strconv.Itoa(length), got)
 			})
 		}
