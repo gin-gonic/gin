@@ -466,6 +466,18 @@ func TestReadNthLine(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+
+	t.Run("Line exceeds scanner buffer", func(t *testing.T) {
+		longFile, err := os.CreateTemp(t.TempDir(), "longline-*.txt")
+		assert.NoError(t, err)
+		_, err = longFile.WriteString(strings.Repeat("a", 65*1024))
+		assert.NoError(t, err)
+		assert.NoError(t, longFile.Close())
+
+		got, err := readNthLine(longFile.Name(), 1)
+		assert.Error(t, err)
+		assert.Empty(t, got)
+	})
 }
 
 func BenchmarkStack(b *testing.B) {
