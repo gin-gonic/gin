@@ -114,6 +114,8 @@ func Default(method, contentType string) Binding {
 		return FormMultipart
 	case MIMEBSON:
 		return BSON
+	case MIMEPlain:
+		return Plain
 	default: // case MIMEPOSTForm:
 		return Form
 	}
