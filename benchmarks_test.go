@@ -173,3 +173,19 @@ func runRequest(b *testing.B, r *Engine, method, path string) {
 		r.ServeHTTP(w, req)
 	}
 }
+
+func BenchmarkListRoutes(b *testing.B) {
+	r := New()
+	for _, resource := range []string{"builds", "issues", "labels", "pulls", "releases", "workflows"} {
+		group := r.Group("/orgs/:org/repos/:repo/" + resource)
+		group.GET("", handlerTest1)
+		group.POST("", handlerTest1)
+		group.GET("/:id", handlerTest1)
+		group.PATCH("/:id", handlerTest1)
+		group.DELETE("/:id", handlerTest1)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		r.Routes()
+	}
+}
