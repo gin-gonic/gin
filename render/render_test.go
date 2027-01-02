@@ -161,7 +161,8 @@ func (w *errorWriter) WriteHeader(statusCode int) {
 
 func (w *errorWriter) Write(buf []byte) (int, error) {
 	w.writeCount++
-	if (w.bufString != "" && string(buf) == w.bufString) || (w.ErrThreshold > 0 && w.writeCount >= w.ErrThreshold) {
+	if (w.bufString != "" && string(buf) == w.bufString) ||
+		(w.ErrThreshold > 0 && w.writeCount >= w.ErrThreshold) {
 		return 0, errors.New(`write error`)
 	}
 	if w.ResponseRecorder == nil {
@@ -240,6 +241,54 @@ func TestRenderJsonpJSONFail(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestRenderJsonpJSONCallbackValidation(t *testing.T) {
+	data := map[string]any{"foo": "bar"}
+
+	validCallbacks := []string{
+		"cb",
+		"_cb",
+		"$jQuery_1",
+		"app.handle",
+		"callbacks[0]",
+		"a.b[12].c",
+		"café",
+		"回调",
+		"obj.回调[0]",
+	}
+	for _, cb := range validCallbacks {
+		t.Run("valid/"+cb, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			err := (JsonpJSON{Callback: cb, Data: data}).Render(w)
+			require.NoError(t, err)
+			assert.Equal(t, cb+`({"foo":"bar"});`, w.Body.String())
+			assert.Equal(t, "application/javascript; charset=utf-8", w.Header().Get("Content-Type"))
+		})
+	}
+
+	invalidCallbacks := []string{
+		"alert(1)//",
+		"foo();bar",
+		"foo/*x*/",
+		"a b",
+		"foo['bar']",
+		"1cb",
+		"1回调",
+		"café(1)",
+		"a..b",
+		"foo\nbar",
+		"foo\"bar",
+	}
+	for _, cb := range invalidCallbacks {
+		t.Run("invalid/"+cb, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			err := (JsonpJSON{Callback: cb, Data: data}).Render(w)
+			require.ErrorIs(t, err, ErrInvalidJSONPCallback)
+			assert.Empty(t, w.Body.String())
+			assert.Empty(t, w.Header().Get("Content-Type"))
+		})
+	}
+}
+
 func TestRenderAsciiJSON(t *testing.T) {
 	w1 := httptest.NewRecorder()
 	data1 := map[string]any{
@@ -250,7 +299,11 @@ func TestRenderAsciiJSON(t *testing.T) {
 	err := (AsciiJSON{data1}).Render(w1)
 
 	require.NoError(t, err)
-	assert.JSONEq(t, "{\"lang\":\"GO\\u8bed\\u8a00\",\"tag\":\"\\u003cbr\\u003e\"}", w1.Body.String())
+	assert.JSONEq(
+		t,
+		"{\"lang\":\"GO\\u8bed\\u8a00\",\"tag\":\"\\u003cbr\\u003e\"}",
+		w1.Body.String(),
+	)
 	assert.Equal(t, "application/json", w1.Header().Get("Content-Type"))
 
 	w2 := httptest.NewRecorder()
@@ -733,7 +786,9 @@ func TestRenderHTMLDebugPanics(t *testing.T) {
 
 func TestRenderHTMLTemplateError(t *testing.T) {
 	w := httptest.NewRecorder()
-	templ := template.Must(template.New("t").Parse(`Hello {{if .name}}{{.name.DoesNotExist}}{{end}}`))
+	templ := template.Must(
+		template.New("t").Parse(`Hello {{if .name}}{{.name.DoesNotExist}}{{end}}`),
+	)
 
 	htmlRender := HTMLProduction{Template: templ}
 	instance := htmlRender.Instance("t", map[string]any{

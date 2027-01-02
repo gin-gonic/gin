@@ -5,6 +5,7 @@
 package binding
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -64,4 +65,27 @@ func BenchmarkMapFormName(b *testing.B) {
 
 	t := b
 	assert.Equal(t, "mike", s.Name)
+}
+
+func BenchmarkMapFormStringSlice(b *testing.B) {
+	for _, n := range []int{1, 8, 64} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			var dst struct {
+				Tags []string `form:"tag"`
+			}
+			values := make([]string, n)
+			for i := range values {
+				values[i] = strconv.Itoa(i)
+			}
+			src := map[string][]string{"tag": values}
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := mapForm(&dst, src); err != nil {
+					b.Fatal(err)
+				}
+			}
+			assert.Equal(b, values, dst.Tags)
+		})
+	}
 }

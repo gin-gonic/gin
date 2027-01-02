@@ -18,6 +18,9 @@ func (bsonBinding) Name() string {
 }
 
 func (b bsonBinding) Bind(req *http.Request, obj any) error {
+	if req == nil || req.Body == nil {
+		return errInvalidRequest
+	}
 	buf, err := io.ReadAll(req.Body)
 	if err == nil {
 		err = b.BindBody(buf, obj)
@@ -26,5 +29,8 @@ func (b bsonBinding) Bind(req *http.Request, obj any) error {
 }
 
 func (bsonBinding) BindBody(body []byte, obj any) error {
-	return bson.Unmarshal(body, obj)
+	if err := bson.Unmarshal(body, obj); err != nil {
+		return err
+	}
+	return validate(obj)
 }

@@ -6,13 +6,25 @@ package render
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
+	"regexp"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/gin-gonic/gin/codec/json"
 	"github.com/gin-gonic/gin/internal/bytesconv"
+)
+
+// ErrInvalidJSONPCallback is returned when JsonpJSON.Callback is not a safe
+// JavaScript callback identifier or member expression.
+var ErrInvalidJSONPCallback = errors.New("invalid JSONP callback name")
+
+// validJSONPCallback matches safe JavaScript callback names such as `cb`,
+// `obj.cb`, `$jQuery_1.handle`, `callbacks[0]`, or Unicode identifiers.
+var validJSONPCallback = regexp.MustCompile(
+	`^[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*|\[\d+\])*$`,
 )
 
 // JSON contains the given interface object.
@@ -115,6 +127,9 @@ func (r SecureJSON) WriteContentType(w http.ResponseWriter) {
 
 // Render (JsonpJSON) marshals the given interface object and writes it and its callback with custom ContentType.
 func (r JsonpJSON) Render(w http.ResponseWriter) (err error) {
+	if r.Callback != "" && !validJSONPCallback.MatchString(r.Callback) {
+		return fmt.Errorf("%w: %q", ErrInvalidJSONPCallback, r.Callback)
+	}
 	r.WriteContentType(w)
 	ret, err := json.API.Marshal(r.Data)
 	if err != nil {
@@ -126,8 +141,7 @@ func (r JsonpJSON) Render(w http.ResponseWriter) (err error) {
 		return err
 	}
 
-	callback := template.JSEscapeString(r.Callback)
-	if _, err = w.Write(bytesconv.StringToBytes(callback)); err != nil {
+	if _, err = w.Write(bytesconv.StringToBytes(r.Callback)); err != nil {
 		return err
 	}
 
@@ -160,11 +174,17 @@ func (r AsciiJSON) Render(w http.ResponseWriter) error {
 	}
 
 	var buffer bytes.Buffer
-	escapeBuf := make([]byte, 0, 6) // Preallocate 6 bytes for Unicode escape sequences
+	escapeBuf := make([]byte, 0, 12) // Preallocate for a \uXXXX\uXXXX surrogate pair
 
 	for _, r := range bytesconv.BytesToString(ret) {
 		if r > unicode.MaxASCII {
-			escapeBuf = fmt.Appendf(escapeBuf[:0], "\\u%04x", r) // Reuse escapeBuf
+			if r > 0xFFFF {
+				// Non-BMP code points must be escaped as a UTF-16 surrogate pair.
+				r1, r2 := utf16.EncodeRune(r)
+				escapeBuf = fmt.Appendf(escapeBuf[:0], "\\u%04x\\u%04x", r1, r2)
+			} else {
+				escapeBuf = fmt.Appendf(escapeBuf[:0], "\\u%04x", r) // Reuse escapeBuf
+			}
 			buffer.Write(escapeBuf)
 		} else {
 			buffer.WriteByte(byte(r))

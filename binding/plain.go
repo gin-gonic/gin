@@ -16,6 +16,9 @@ func (plainBinding) Name() string {
 }
 
 func (plainBinding) Bind(req *http.Request, obj any) error {
+	if req == nil || req.Body == nil {
+		return errInvalidRequest
+	}
 	all, err := io.ReadAll(req.Body)
 	if err != nil {
 		return err
@@ -35,11 +38,15 @@ func decodePlain(data []byte, obj any) error {
 
 	v := reflect.ValueOf(obj)
 
-	for v.Kind() == reflect.Ptr {
+	for v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			return nil
 		}
 		v = v.Elem()
+	}
+
+	if !v.CanSet() {
+		return fmt.Errorf("plain binding requires a pointer, got %T", obj)
 	}
 
 	if v.Kind() == reflect.String {
@@ -47,10 +54,10 @@ func decodePlain(data []byte, obj any) error {
 		return nil
 	}
 
-	if _, ok := v.Interface().([]byte); ok {
+	if _, ok := reflect.TypeAssert[[]byte](v); ok {
 		v.SetBytes(data)
 		return nil
 	}
 
-	return fmt.Errorf("type (%T) unknown type", v)
+	return fmt.Errorf("type (%T) unknown type", obj)
 }
