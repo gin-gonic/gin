@@ -35,9 +35,11 @@ func (r MsgPack) Render(w http.ResponseWriter) error {
 	return WriteMsgPack(w, r.Data)
 }
 
+// A read-only handle can be shared by concurrent encoders. Each writer gets its own encoder.
+var msgpackHandle codec.MsgpackHandle
+
 // WriteMsgPack writes MsgPack ContentType and encodes the given interface object.
 func WriteMsgPack(w http.ResponseWriter, obj any) error {
 	writeContentType(w, msgpackContentType)
-	var mh codec.MsgpackHandle
-	return codec.NewEncoder(w, &mh).Encode(obj)
+	return codec.NewEncoder(w, &msgpackHandle).Encode(obj)
 }
