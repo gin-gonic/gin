@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -80,6 +81,12 @@ func (v *defaultValidator) ValidateStruct(obj any) error {
 
 // validateStruct receives struct type
 func (v *defaultValidator) validateStruct(obj any) error {
+	// The validator handles time.Time, and types based on it, as a single value
+	// and refuses it as a struct, so there is nothing to validate here.
+	typ := reflect.Indirect(reflect.ValueOf(obj)).Type()
+	if typ.ConvertibleTo(reflect.TypeFor[time.Time]()) {
+		return nil
+	}
 	v.lazyinit()
 	return v.validate.Struct(obj)
 }
