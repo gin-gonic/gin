@@ -162,6 +162,22 @@ func TestMarshalXMLforHSuccess(t *testing.T) {
 	assert.Contains(t, string(data), "<key2>123</key2>")
 }
 
+func TestMarshalXMLforHSortsKeys(t *testing.T) {
+	h := H{
+		"status":  200,
+		"message": "hey",
+		"id":      1,
+		"user":    "manu",
+	}
+	want := "<map><id>1</id><message>hey</message><status>200</status><user>manu</user></map>"
+	// Map iteration starts at a random key, so encode more than once.
+	for range 20 {
+		data, err := xml.Marshal(h)
+		require.NoError(t, err)
+		assert.Equal(t, want, string(data))
+	}
+}
+
 // errXMLWriter always fails, to exercise encoder write-error paths.
 type errXMLWriter struct{}
 
