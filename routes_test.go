@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -481,6 +482,20 @@ func TestRedirectTrailingSlashPrefixChars(t *testing.T) {
 			assert.Equal(t, http.StatusMovedPermanently, w.Code)
 			assert.Equal(t, tt.want, w.Header().Get("Location"))
 		})
+	}
+}
+
+func TestRouteRedirectFixedPathSplitRune(t *testing.T) {
+	router := New()
+	router.RedirectFixedPath = true
+	// The routes share the first three bytes of a four-byte rune.
+	router.GET("/reactions/👍", func(*Context) {})
+	router.GET("/reactions/👎", func(*Context) {})
+
+	for _, reaction := range []string{"👍", "👎"} {
+		w := PerformRequest(router, http.MethodGet, "/REACTIONS/"+reaction)
+		assert.Equal(t, http.StatusMovedPermanently, w.Code)
+		assert.Equal(t, "/reactions/"+url.PathEscape(reaction), w.Header().Get("Location"))
 	}
 }
 

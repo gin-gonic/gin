@@ -776,10 +776,9 @@ walk: // Outer loop for walking the tree
 				var rv rune
 
 				// Find rune start.
-				// Runes are up to 4 byte long,
-				// -4 would definitely be another rune.
+				// The next byte can be the last byte of a four-byte rune.
 				var off int
-				for max_ := min(npLen, 3); off < max_; off++ {
+				for max_ := min(npLen, utf8.UTFMax-1); off <= max_; off++ {
 					if i := npLen - off; utf8.RuneStart(oldPath[i]) {
 						// read rune from cached path
 						rv, _ = utf8.DecodeRuneInString(oldPath[i:])
