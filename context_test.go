@@ -1306,6 +1306,8 @@ func TestContextBodyAllowedForStatus(t *testing.T) {
 	assert.False(t, bodyAllowedForStatus(http.StatusContinue))
 	assert.False(t, bodyAllowedForStatus(http.StatusProcessing))
 	assert.False(t, bodyAllowedForStatus(http.StatusNoContent))
+	assert.False(t, bodyAllowedForStatus(http.StatusResetContent))
+	assert.True(t, bodyAllowedForStatus(http.StatusPartialContent))
 	assert.False(t, bodyAllowedForStatus(http.StatusNotModified))
 	assert.True(t, bodyAllowedForStatus(http.StatusInternalServerError))
 }
@@ -1369,16 +1371,20 @@ func TestContextRenderJSONPWithoutCallback(t *testing.T) {
 	assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
 }
 
-// Tests that no JSON is rendered if code is 204
+// Tests that no JSON is rendered for 204 and 205 responses.
 func TestContextRenderNoContentJSON(t *testing.T) {
-	w := httptest.NewRecorder()
-	c, _ := CreateTestContext(w)
+	for _, code := range []int{http.StatusNoContent, http.StatusResetContent} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := CreateTestContext(w)
 
-	c.JSON(http.StatusNoContent, H{"foo": "bar"})
+			c.JSON(code, H{"foo": "bar"})
 
-	assert.Equal(t, http.StatusNoContent, w.Code)
-	assert.Empty(t, w.Body.String())
-	assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
+			assert.Equal(t, code, w.Code)
+			assert.Empty(t, w.Body.String())
+			assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
+		})
+	}
 }
 
 // Tests that the response is serialized as JSON
