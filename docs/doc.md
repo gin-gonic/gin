@@ -5,6 +5,7 @@
 - [Build Tags](#build-tags)
   - [Build with json replacement](#build-with-json-replacement)
   - [Build without MsgPack rendering feature](#build-without-msgpack-rendering-feature)
+  - [Build without QUIC support](#build-without-quic-support)
   - [Build without the validateFn rule](#build-without-the-validatefn-rule)
 - [Routing](#routing)
   - [Using GET, POST, PUT, PATCH, DELETE and OPTIONS](#using-get-post-put-patch-delete-and-options)
@@ -111,6 +112,16 @@ go build -tags=nomsgpack .
 ```
 
 This is useful to reduce the binary size of executable files. See the [detailed information](https://github.com/gin-gonic/gin/pull/1852).
+
+### Build without QUIC support
+
+Gin supports HTTP/3 through `RunQUIC`, which imports `github.com/quic-go/quic-go` by default. If you don't use `RunQUIC`, build with the `noquic` tag to omit Gin's QUIC dependencies.
+
+```sh
+go build -tags=noquic .
+```
+
+With `noquic`, `RunQUIC` remains available but returns an error without starting a server. `go.mod` is unchanged and still lists `github.com/quic-go/quic-go`. The tag only omits it from the compiled package graph (`go list -deps -tags=noquic .`). Tools that inspect the module graph may still report it.
 
 ### Build without the `validateFn` rule
 
