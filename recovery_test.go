@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPanicClean(t *testing.T) {
@@ -469,13 +470,13 @@ func TestReadNthLine(t *testing.T) {
 
 	t.Run("Line exceeds scanner buffer", func(t *testing.T) {
 		longFile, err := os.CreateTemp(t.TempDir(), "longline-*.txt")
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		_, err = longFile.WriteString(strings.Repeat("a", 65*1024))
-		assert.NoError(t, err)
-		assert.NoError(t, longFile.Close())
+		require.NoError(t, err)
+		require.NoError(t, longFile.Close())
 
 		got, err := readNthLine(longFile.Name(), 1)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.Empty(t, got)
 	})
 }
