@@ -1059,7 +1059,10 @@ func (c *Context) trustedProxy() (trusted bool, remoteIP net.IP) {
 	if ok && strings.HasPrefix(localAddr.Network(), "unix") {
 		return true, nil
 	}
-	remoteIP = net.ParseIP(c.RemoteIP())
+	// net.ParseIP rejects IPv6 zones, so drop the zone of a link-local
+	// address such as "fe80::1%eth0" first.
+	ip, _, _ := strings.Cut(c.RemoteIP(), "%")
+	remoteIP = net.ParseIP(ip)
 	if remoteIP == nil {
 		return false, nil
 	}
