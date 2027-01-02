@@ -45,6 +45,10 @@ func decodePlain(data []byte, obj any) error {
 		v = v.Elem()
 	}
 
+	if !v.CanSet() {
+		return fmt.Errorf("plain binding requires a pointer, got %T", obj)
+	}
+
 	if v.Kind() == reflect.String {
 		v.SetString(bytesconv.BytesToString(data))
 		return nil
