@@ -785,7 +785,7 @@ func TestRouteNotAllowed404NoAlloc(t *testing.T) {
 	router.NoRoute(h)
 
 	req, err := http.NewRequest(http.MethodGet, "/api/status", nil)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	w := newMockWriter()
 
 	allocs := testing.AllocsPerRun(100, func() {
