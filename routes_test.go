@@ -467,6 +467,9 @@ func TestRedirectTrailingSlashPrefixChars(t *testing.T) {
 		{"/.//evil.com", "/evil.com/path"},
 		{`/\evil.com`, "/evil.com/path"},
 		{"%", "/path"},
+		// Repeated slashes are collapsed.
+		{"/a//b///c////", "/a/b/c/path"},
+		{"///", "/path"},
 	} {
 		t.Run(tt.prefix, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/path/", nil)
