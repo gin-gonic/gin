@@ -12,7 +12,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -455,7 +454,10 @@ func TestBindingFormStringSliceMap(t *testing.T) {
 		"foo":   {"something", "bar"},
 		"hello": {"world"},
 	}
-	assert.True(t, reflect.DeepEqual(obj, target))
+	require.Equal(t, target, obj)
+
+	obj["foo"][0] = "updated"
+	assert.Equal(t, target["foo"], req.Form["foo"])
 
 	objInvalid := make(map[string][]int)
 	req = requestWithBody(http.MethodPost, "/", "foo=something&foo=bar&hello=world")
