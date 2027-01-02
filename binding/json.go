@@ -6,6 +6,7 @@ package binding
 
 import (
 	"bytes"
+	stdjson "encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -42,11 +43,17 @@ func (jsonBinding) Bind(req *http.Request, obj any) error {
 func (jsonBinding) BindBody(body []byte, obj any) error {
 	// UseNumber and DisallowUnknownFields are only available on the Decoder.
 	if !EnableDecoderUseNumber && !EnableDecoderDisallowUnknownFields {
-		if err := json.API.Unmarshal(body, obj); err == nil {
+		err := json.API.Unmarshal(body, obj)
+		if err == nil {
 			return validate(obj)
 		}
+		// A complete JSON value needs no trailing-data fallback. Retrying
+		// could call UnmarshalJSON again on an already modified destination.
+		if stdjson.Valid(body) {
+			return err
+		}
 	}
-	// Fallback: same leniency (trailing data) and same errors as before.
+	// Keep the decoder's handling of trailing data and syntax errors.
 	return decodeJSON(bytes.NewReader(body), obj)
 }
 

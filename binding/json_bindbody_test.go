@@ -39,6 +39,24 @@ func TestJSONBindBodyFastPathAndFallback(t *testing.T) {
 	}
 }
 
+type rejectingField struct {
+	calls int
+}
+
+func (f *rejectingField) UnmarshalJSON([]byte) error {
+	f.calls++
+	return io.ErrUnexpectedEOF
+}
+
+func TestJSONBindBodyDoesNotRetryUnmarshalError(t *testing.T) {
+	var obj struct {
+		Name rejectingField `json:"name"`
+	}
+	err := JSON.BindBody([]byte(`{"name":"gin"}`), &obj)
+	require.Error(t, err)
+	assert.Equal(t, 1, obj.Name.calls)
+}
+
 func TestJSONBindBodyEmptyBodyReturnsEOF(t *testing.T) {
 	var obj bindBodyUser
 	err := jsonBinding{}.BindBody([]byte(""), &obj)
