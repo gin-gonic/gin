@@ -6,9 +6,16 @@ package gin
 
 import (
 	"bufio"
+	"bytes"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -372,4 +379,200 @@ func TestPusherWithoutPusher(t *testing.T) {
 
 	pusher := w.Pusher()
 	assert.Nil(t, pusher, "Expected pusher to be nil")
+}
+
+// readFromRecorder records which method the response body arrives through.
+type readFromRecorder struct {
+	*httptest.ResponseRecorder
+	readFrom int64
+	hasFD    bool
+}
+
+func (w *readFromRecorder) ReadFrom(r io.Reader) (int64, error) {
+	// the net package needs the file descriptor for sendfile
+	if lr, ok := r.(*io.LimitedReader); ok {
+		if sc, ok := lr.R.(syscall.Conn); ok {
+			_, err := sc.SyscallConn()
+			w.hasFD = err == nil
+		}
+	}
+	n, err := io.Copy(w.ResponseRecorder, r)
+	w.readFrom += n
+	return n, err
+}
+
+func TestResponseWriterReadFrom(t *testing.T) {
+	dir := t.TempDir()
+	large := bytes.Repeat([]byte("0123456789"), 1000)
+	small := large[:minReadFromSize-1]
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "large.txt"), large, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "small.txt"), small, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "empty.txt"), nil, 0o600))
+
+	size := -2
+	router := New()
+	router.Use(func(c *Context) {
+		c.Next()
+		size = c.Writer.Size()
+	})
+	router.Static("/static", dir)
+	router.StaticFS("/listing", Dir(dir, true))
+	router.StaticFS("/custom", &OnlyFilesFS{FileSystem: &mockFileSystem{
+		open: func(name string) (http.File, error) {
+			f, err := http.Dir(dir).Open(name)
+			return struct{ http.File }{f}, err
+		},
+	}})
+	router.GET("/file/:name", func(c *Context) { c.File(filepath.Join(dir, c.Param("name"))) })
+	router.GET("/reader", func(c *Context) {
+		c.DataFromReader(http.StatusOK, int64(len(large)), MIMEPlain, bytes.NewReader(large), nil)
+	})
+
+	tests := []struct {
+		path     string
+		byteSpan string
+		status   int
+		body     []byte
+		size     int
+		readFrom bool
+	}{
+		{
+			path:     "/static/large.txt",
+			status:   http.StatusOK,
+			body:     large,
+			size:     len(large),
+			readFrom: true,
+		},
+		{
+			path:     "/listing/large.txt",
+			status:   http.StatusOK,
+			body:     large,
+			size:     len(large),
+			readFrom: true,
+		},
+		{
+			path:     "/file/large.txt",
+			status:   http.StatusOK,
+			body:     large,
+			size:     len(large),
+			readFrom: true,
+		},
+		{
+			path:     "/static/large.txt",
+			byteSpan: "bytes=3-8002",
+			status:   http.StatusPartialContent,
+			body:     large[3:8003],
+			size:     8000,
+			readFrom: true,
+		},
+		{
+			path:     "/static/large.txt",
+			byteSpan: "bytes=3-7",
+			status:   http.StatusPartialContent,
+			body:     large[3:8],
+			size:     5,
+		},
+		{path: "/static/small.txt", status: http.StatusOK, body: small, size: len(small)},
+		{path: "/static/empty.txt", status: http.StatusOK, size: noWritten},
+		{path: "/custom/large.txt", status: http.StatusOK, body: large, size: len(large)},
+		{path: "/reader", status: http.StatusOK, body: large, size: len(large)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path+tt.byteSpan, func(t *testing.T) {
+			w := &readFromRecorder{ResponseRecorder: httptest.NewRecorder()}
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			if tt.byteSpan != "" {
+				req.Header.Set("Range", tt.byteSpan)
+			}
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, tt.status, w.Code)
+			assert.Equal(t, string(tt.body), w.Body.String())
+			assert.Equal(t, tt.size, size)
+			if tt.readFrom {
+				assert.Equal(t, int64(len(tt.body)-readFromPrefix), w.readFrom)
+				assert.True(t, w.hasFD)
+			} else {
+				assert.Zero(t, w.readFrom)
+			}
+		})
+	}
+}
+
+// upperWriter changes the body in Write, like a compression middleware does.
+type upperWriter struct {
+	ResponseWriter
+}
+
+func (w *upperWriter) Write(data []byte) (int, error) {
+	return w.ResponseWriter.Write(bytes.ToUpper(data))
+}
+
+func TestResponseWriterReadFromKeepsWrappedWrite(t *testing.T) {
+	dir := t.TempDir()
+	data := bytes.Repeat([]byte("abcdefghij"), 1000)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), data, 0o600))
+
+	router := New()
+	router.Use(func(c *Context) {
+		c.Writer = &upperWriter{c.Writer}
+	})
+	router.Static("/", dir)
+
+	w := PerformRequest(router, http.MethodGet, "/a.txt")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, string(bytes.ToUpper(data)), w.Body.String())
+}
+
+func TestResponseWriterReadFromKeepsErrorStatus(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.txt")
+	require.NoError(t, os.WriteFile(empty, nil, 0o600))
+
+	for _, name := range []string{empty, dir} { // a directory can be opened, but not read
+		f, err := os.Open(name)
+		require.NoError(t, err)
+		defer f.Close()
+
+		router := New()
+		router.GET("/", func(c *Context) {
+			if _, err := io.CopyN(c.Writer, f, minReadFromSize); err != nil {
+				c.String(http.StatusInternalServerError, "failed")
+			}
+		})
+		w := PerformRequest(router, http.MethodGet, "/")
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, "failed", w.Body.String())
+	}
+}
+
+// io.CopyBuffer ignores the given buffer when the writer has ReadFrom, so
+// ReadFrom must not allocate one for every call.
+func TestResponseWriterReadFromReusesBuffer(t *testing.T) {
+	const runs = 200
+	w := &responseWriter{}
+	w.reset(httptest.NewRecorder())
+	buf := make([]byte, 32<<10)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range runs {
+		_, err := io.CopyBuffer(w, io.LimitReader(http.NoBody, 1<<20), buf)
+		require.NoError(t, err)
+	}
+	runtime.ReadMemStats(&after)
+	assert.Less(t, (after.TotalAlloc-before.TotalAlloc)/runs, uint64(len(buf)/2))
+}
+
+func TestNeutralizedReaddirFileSyscallConn(t *testing.T) {
+	f, err := Dir("testdata", false).Open("test_file.txt")
+	require.NoError(t, err)
+	defer f.Close()
+
+	conn, err := f.(neutralizedReaddirFile).SyscallConn()
+	require.NoError(t, err)
+	assert.NotNil(t, conn)
+
+	_, err = neutralizedReaddirFile{struct{ http.File }{f}}.SyscallConn()
+	require.ErrorIs(t, err, errors.ErrUnsupported)
 }

@@ -10,12 +10,29 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 )
 
 const (
 	noWritten     = -1
 	defaultStatus = http.StatusOK
+
+	// minReadFromSize is the size of net/http's write buffer. Write sends a
+	// smaller file together with the header in one system call.
+	minReadFromSize = 4 << 10
+
+	// readFromPrefix is how much of a file ReadFrom sends through Write first.
+	readFromPrefix = 512
 )
+
+// copyBufPool holds the buffers of copyThroughWrite. io.CopyBuffer ignores the
+// buffer of its caller when the writer has a ReadFrom method.
+var copyBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, 32<<10)
+		return &buf
+	},
+}
 
 var errHijackAlreadyWritten = errors.New("gin: response body already written")
 
@@ -52,7 +69,10 @@ type responseWriter struct {
 	status int
 }
 
-var _ ResponseWriter = (*responseWriter)(nil)
+var (
+	_ ResponseWriter = (*responseWriter)(nil)
+	_ io.ReaderFrom  = (*responseWriter)(nil)
+)
 
 func (w *responseWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
@@ -97,6 +117,37 @@ func (w *responseWriter) WriteString(s string) (n int, err error) {
 	n, err = io.WriteString(w.ResponseWriter, s)
 	w.size += n
 	return n, err
+}
+
+// ReadFrom implements the io.ReaderFrom interface, which http.ServeContent uses
+// through io.CopyN. A file on disk is passed on to the underlying writer, so that
+// net/http can send it with sendfile(2) where the system supports it. Any other
+// reader is copied through Write.
+//
+// It is deliberately kept out of ResponseWriter: a writer that embeds
+// ResponseWriter to change or record the body, such as a gzip middleware, would
+// inherit it, and io.Copy would then bypass the Write method of that writer.
+func (w *responseWriter) ReadFrom(r io.Reader) (n int64, err error) {
+	if lr, ok := r.(*io.LimitedReader); !ok || lr.N < minReadFromSize || !isOSFile(lr.R) {
+		return w.copyThroughWrite(r)
+	}
+	// Start with Write, so that the header is only sent once the file could be
+	// read: until then the handler may still answer with an error. Write also
+	// returns an error on a hijacked connection, where net/http's ReadFrom panics.
+	n, err = w.copyThroughWrite(io.LimitReader(r, readFromPrefix))
+	if err != nil || n < readFromPrefix {
+		return n, err
+	}
+	rest, err := io.Copy(w.ResponseWriter, r)
+	w.size += int(rest)
+	return n + rest, err
+}
+
+// copyThroughWrite copies r to w with Write only.
+func (w *responseWriter) copyThroughWrite(r io.Reader) (int64, error) {
+	buf := copyBufPool.Get().(*[]byte)
+	defer copyBufPool.Put(buf)
+	return io.CopyBuffer(struct{ io.Writer }{w}, r, *buf)
 }
 
 func (w *responseWriter) Status() int {
