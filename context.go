@@ -145,7 +145,14 @@ func (c *Context) Copy() *Context {
 	cp.Params = make([]Param, len(cParams))
 	copy(cp.Params, cParams)
 
+	// Isolate SetType and SetMeta calls while retaining the underlying Err and Meta values.
 	cp.Errors = slices.Clone(c.Errors)
+	for i, err := range cp.Errors {
+		if err != nil {
+			cloned := *err
+			cp.Errors[i] = &cloned
+		}
+	}
 	cp.Accepted = slices.Clone(c.Accepted)
 
 	return &cp
