@@ -136,6 +136,18 @@ func Benchmark404Many(b *testing.B) {
 	runRequest(b, router, http.MethodGet, "/viewfake")
 }
 
+func Benchmark404WithMethodNotAllowed(b *testing.B) {
+	router := New()
+	router.HandleMethodNotAllowed = true
+	h := func(*Context) {}
+	router.HEAD("/api/version", h)
+	router.GET("/api/version", h)
+	router.POST("/api/chat", h)
+	router.DELETE("/api/delete", h)
+	router.NoRoute(h)
+	runRequest(b, router, http.MethodGet, "/api/status")
+}
+
 type mockWriter struct {
 	headers http.Header
 }

@@ -853,7 +853,7 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 	if engine.HandleMethodNotAllowed && len(t) > 0 {
 		// According to RFC 7231 section 6.5.5, MUST generate an Allow header field in response
 		// containing a list of the target resource's currently supported methods.
-		allowed := make([]string, 0, len(t)-1)
+		var allowed []string
 		for _, tree := range engine.trees {
 			if tree.method == httpMethod {
 				continue
@@ -864,6 +864,9 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
 				c.skippedNodes,
 				unescape,
 			); value.handlers != nil {
+				if allowed == nil {
+					allowed = make([]string, 0, len(t)-1)
+				}
 				allowed = append(allowed, tree.method)
 			}
 		}

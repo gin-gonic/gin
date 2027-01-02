@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -763,6 +764,34 @@ func TestRouteNotAllowedEnabled3(t *testing.T) {
 	allowed := w.Header().Get("Allow")
 	assert.Contains(t, allowed, http.MethodGet)
 	assert.Contains(t, allowed, http.MethodPost)
+}
+
+func TestRouteNotAllowed404NoAlloc(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping malloc count in short mode")
+	}
+
+	if runtime.GOMAXPROCS(0) > 1 {
+		t.Skip("skipping malloc count; GOMAXPROCS>1")
+	}
+
+	router := New()
+	router.HandleMethodNotAllowed = true
+	h := func(*Context) {}
+	router.HEAD("/api/version", h)
+	router.GET("/api/version", h)
+	router.POST("/api/chat", h)
+	router.DELETE("/api/delete", h)
+	router.NoRoute(h)
+
+	req, err := http.NewRequest(http.MethodGet, "/api/status", nil)
+	assert.NoError(t, err)
+	w := newMockWriter()
+
+	allocs := testing.AllocsPerRun(100, func() {
+		router.ServeHTTP(w, req)
+	})
+	assert.InDelta(t, 0, allocs, 0.01)
 }
 
 func TestRouteNotAllowedDisabled(t *testing.T) {
