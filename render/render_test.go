@@ -870,3 +870,41 @@ func TestRenderWriteError(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, "write error", err.Error())
 }
+
+func TestRenderAsciiJSONEscapes(t *testing.T) {
+	w := httptest.NewRecorder()
+	err := (AsciiJSON{Data: "a\u0080é\uffff\U00010000\U0010ffffz"}).Render(w)
+	require.NoError(t, err)
+	assert.Equal(t, `"a\u0080\u00e9\uffff\ud800\udc00\udbff\udfffz"`, w.Body.String())
+}
+
+func TestAsciiJSONCapacity(t *testing.T) {
+	src := []byte("abcé界🌏!\xff")
+	assert.Equal(t, len(`abc\u00e9\u754c\ud83c\udf0f!\ufffd`), asciiJSONCapacity(src, 3))
+}
+
+func BenchmarkRenderAsciiJSON(b *testing.B) {
+	for _, tc := range []struct {
+		name    string
+		data    any
+		wantErr bool
+	}{
+		{"ASCII", "ok", false},
+		{"Short", "Café", false},
+		{"Dense", strings.Repeat("한🌏", 1024), false},
+		{"Mixed", strings.Repeat("Seoul 서울, Tokyo 東京 🌏 ", 16), false},
+		{"Error", make(chan int), true},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			r := AsciiJSON{Data: tc.data}
+			w := httptest.NewRecorder()
+			b.ReportAllocs()
+			for b.Loop() {
+				w.Body.Reset()
+				if err := r.Render(w); (err != nil) != tc.wantErr {
+					b.Fatalf("unexpected render result: %v", err)
+				}
+			}
+		})
+	}
+}
