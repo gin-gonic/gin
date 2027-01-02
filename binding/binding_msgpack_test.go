@@ -72,3 +72,45 @@ func TestBindingMsgPackNilRequestAndBody(t *testing.T) {
 		require.EqualError(t, err, "invalid request")
 	})
 }
+
+func TestBindingMsgPackNilPayloadValidatesTarget(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(t, codec.NewEncoder(&buf, new(codec.MsgpackHandle)).Encode(nil))
+
+	t.Run("BindBody", func(t *testing.T) {
+		var obj FooStruct
+		err := MsgPack.BindBody(buf.Bytes(), &obj)
+		require.ErrorContains(t, err, "Foo")
+	})
+
+	t.Run("Bind", func(t *testing.T) {
+		var obj FooStruct
+		req := requestWithBody(http.MethodPost, "/", buf.String())
+		req.Header.Set("Content-Type", MIMEMSGPACK)
+		err := MsgPack.Bind(req, &obj)
+		require.ErrorContains(t, err, "Foo")
+	})
+}
+
+func TestBindingMsgPackInvalidTarget(t *testing.T) {
+	var buf bytes.Buffer
+	require.NoError(
+		t,
+		codec.NewEncoder(&buf, new(codec.MsgpackHandle)).Encode(FooStruct{Foo: "bar"}),
+	)
+	data := buf.Bytes()
+
+	t.Run("nil", func(t *testing.T) {
+		require.Error(t, MsgPack.BindBody(data, nil))
+	})
+
+	t.Run("typed nil pointer", func(t *testing.T) {
+		var obj *FooStruct
+		require.Error(t, MsgPack.BindBody(data, obj))
+	})
+
+	t.Run("non-pointer struct", func(t *testing.T) {
+		var obj FooStruct
+		require.Error(t, MsgPack.BindBody(data, obj))
+	})
+}
