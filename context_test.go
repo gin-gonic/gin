@@ -342,6 +342,38 @@ func TestContextReset(t *testing.T) {
 	assert.Equal(t, c.Writer.(*responseWriter), &c.writermem)
 }
 
+// TestContextResetConcurrentWithSetGet ensures reset clears Keys under the
+// same mutex Set/Get use, so a concurrent Set cannot panic with
+// "assignment to entry in nil map" (see #2874). Run with -race.
+func TestContextResetConcurrentWithSetGet(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+
+	const iterations = 1000
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := range iterations {
+			c.Set("foo", i)
+			_, _ = c.Get("foo")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range iterations {
+			c.reset()
+		}
+	}()
+	wg.Wait()
+
+	c.reset()
+	assert.Nil(t, c.Keys)
+	c.Set("foo", "bar")
+	value, exists := c.Get("foo")
+	assert.True(t, exists)
+	assert.Equal(t, "bar", value)
+}
+
 func TestContextHandlers(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	assert.Nil(t, c.handlers)
