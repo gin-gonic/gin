@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -3808,9 +3809,10 @@ func TestRemoteIPFail(t *testing.T) {
 	c, _ := CreateTestContext(httptest.NewRecorder())
 	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
 	c.Request.RemoteAddr = "[:::]:80"
-	ip := net.ParseIP(c.RemoteIP())
+	ip, err := netip.ParseAddr(c.RemoteIP())
 	trust := c.engine.isTrustedProxy(ip)
-	assert.Nil(t, ip)
+	require.Error(t, err)
+	assert.False(t, ip.IsValid())
 	assert.False(t, trust)
 }
 
@@ -4599,4 +4601,36 @@ func TestWildcardParamUnicodeConcurrency(t *testing.T) {
 	wg.Wait()
 
 	assert.Empty(t, errs)
+}
+
+func TestContextClientIPRemoteAddrBranches(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	require.NoError(t, c.engine.SetTrustedProxies(nil))
+
+	c.Request.RemoteAddr = ""
+	assert.Empty(t, c.ClientIP())
+
+	c.Request.RemoteAddr = "abc:80"
+	assert.Empty(t, c.ClientIP())
+
+	c.Request.RemoteAddr = "[2001:db8::1]:80"
+	assert.Equal(t, "2001:db8::1", c.ClientIP())
+}
+
+func TestContextClientIPRejectsIPv6Zone(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+
+	// A zoned RemoteAddr is invalid, as it was with net.ParseIP: forwarded
+	// headers are not trusted and ClientIP returns "".
+	c.Request.RemoteAddr = "[fe80::1%eth0]:1234"
+	c.Request.Header.Set("X-Forwarded-For", "203.0.113.1")
+	assert.Empty(t, c.ClientIP())
+
+	// A zoned X-Forwarded-For entry stops the chain, as it did with
+	// net.ParseIP, so ClientIP falls back to the remote address.
+	c.Request.RemoteAddr = "10.0.0.1:80"
+	c.Request.Header.Set("X-Forwarded-For", "203.0.113.1, fe80::1%eth0")
+	assert.Equal(t, "10.0.0.1", c.ClientIP())
 }
