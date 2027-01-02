@@ -3415,6 +3415,26 @@ func TestContextGolangContext(t *testing.T) {
 	assert.Nil(t, c.Value(1))
 }
 
+func TestContextValueWithNonStringKey(t *testing.T) {
+	type typedKey struct{}
+
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.engine.ContextWithFallback = true
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), typedKey{}, "request"))
+	assert.Equal(t, "request", c.Value(typedKey{}))
+
+	c.Set(typedKey{}, "keys")
+	c.Set(1, "one")
+	assert.Equal(t, "keys", c.Value(typedKey{}))
+	assert.Equal(t, "one", c.Value(1))
+
+	// A context derived from c finds the key as well.
+	child, cancel := context.WithCancel(c)
+	defer cancel()
+	assert.Equal(t, "keys", child.Value(typedKey{}))
+}
+
 func TestWebsocketsRequired(t *testing.T) {
 	// Example request from spec: https://tools.ietf.org/html/rfc6455#section-1.2
 	c, _ := CreateTestContext(httptest.NewRecorder())
