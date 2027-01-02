@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin/internal/bytesconv"
 )
@@ -82,6 +83,7 @@ func processAccounts(accounts Accounts) authPairs {
 	pairs := make(authPairs, 0, length)
 	for user, password := range accounts {
 		assert1(user != "", "User can not be empty")
+		assert1(!strings.ContainsRune(user, ':'), "User can not contain a colon")
 		value := authorizationHeader(user, password)
 		pairs = append(pairs, authPair{
 			value: value,
