@@ -24,6 +24,8 @@ var EnableDecoderUseNumber = false
 // keys which do not match any non-ignored, exported fields in the destination.
 var EnableDecoderDisallowUnknownFields = false
 
+var errInvalidRequest = errors.New("invalid request")
+
 type jsonBinding struct{}
 
 func (jsonBinding) Name() string {
@@ -32,12 +34,19 @@ func (jsonBinding) Name() string {
 
 func (jsonBinding) Bind(req *http.Request, obj any) error {
 	if req == nil || req.Body == nil {
-		return errors.New("invalid request")
+		return errInvalidRequest
 	}
 	return decodeJSON(req.Body, obj)
 }
 
 func (jsonBinding) BindBody(body []byte, obj any) error {
+	// UseNumber and DisallowUnknownFields are only available on the Decoder.
+	if !EnableDecoderUseNumber && !EnableDecoderDisallowUnknownFields {
+		if err := json.API.Unmarshal(body, obj); err == nil {
+			return validate(obj)
+		}
+	}
+	// Fallback: same leniency (trailing data) and same errors as before.
 	return decodeJSON(bytes.NewReader(body), obj)
 }
 

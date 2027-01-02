@@ -6,6 +6,7 @@ package binding
 
 import (
 	"bytes"
+	"reflect"
 	"testing"
 	"time"
 
@@ -225,7 +226,7 @@ type structCustomValidation struct {
 }
 
 func notOne(f1 validator.FieldLevel) bool {
-	if val, ok := f1.Field().Interface().(int); ok {
+	if val, ok := reflect.TypeAssert[int](f1.Field()); ok {
 		return val != 1
 	}
 	return false

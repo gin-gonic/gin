@@ -43,6 +43,19 @@ func TestBasicAuthFails(t *testing.T) {
 			"foo": "bar",
 		})
 	})
+	// A colon in the user name would make the encoded credentials collide
+	// with another account (e.g. "admin"/"foo:bar" vs "admin:foo"/"bar"),
+	// so it is rejected. Colons in passwords remain allowed.
+	assert.Panics(t, func() {
+		processAccounts(Accounts{
+			"admin:foo": "bar",
+		})
+	})
+	assert.NotPanics(t, func() {
+		processAccounts(Accounts{
+			"admin": "foo:bar",
+		})
+	})
 }
 
 func TestBasicAuthSearchCredential(t *testing.T) {
@@ -110,7 +123,10 @@ func TestBasicAuth401(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodGet, "/login", nil)
-	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")))
+	req.Header.Set(
+		"Authorization",
+		"Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")),
+	)
 	router.ServeHTTP(w, req)
 
 	assert.False(t, called)
@@ -130,7 +146,10 @@ func TestBasicAuth401WithCustomRealm(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodGet, "/login", nil)
-	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")))
+	req.Header.Set(
+		"Authorization",
+		"Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")),
+	)
 	router.ServeHTTP(w, req)
 
 	assert.False(t, called)
@@ -167,10 +186,17 @@ func TestBasicAuthForProxy407(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")))
+	req.Header.Set(
+		"Proxy-Authorization",
+		"Basic "+base64.StdEncoding.EncodeToString([]byte("admin:password")),
+	)
 	router.ServeHTTP(w, req)
 
 	assert.False(t, called)
 	assert.Equal(t, http.StatusProxyAuthRequired, w.Code)
-	assert.Equal(t, "Basic realm=\"Proxy Authorization Required\"", w.Header().Get("Proxy-Authenticate"))
+	assert.Equal(
+		t,
+		"Basic realm=\"Proxy Authorization Required\"",
+		w.Header().Get("Proxy-Authenticate"),
+	)
 }
