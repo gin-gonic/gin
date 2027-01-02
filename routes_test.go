@@ -474,6 +474,23 @@ func TestRouteRedirectFixedPath(t *testing.T) {
 	assert.Equal(t, http.StatusTemporaryRedirect, w.Code)
 }
 
+func TestRouteRedirectFixedPathMultiByte(t *testing.T) {
+	router := New()
+	router.RedirectFixedPath = true
+
+	router.GET("/кот", func(c *Context) {})
+	router.GET("/about", func(c *Context) {})
+
+	w := PerformRequest(router, http.MethodGet, "/КОТ")
+	assert.Equal(t, "/%D0%BA%D0%BE%D1%82", w.Header().Get("Location"))
+	assert.Equal(t, http.StatusMovedPermanently, w.Code)
+
+	// Must not redirect to a route with other characters
+	w = PerformRequest(router, http.MethodGet, "/бот")
+	assert.Empty(t, w.Header().Get("Location"))
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
 // TestRouteParamsByName tests that route parameters can be parsed by name.
 func TestRouteParamsByName(t *testing.T) {
 	name := ""
