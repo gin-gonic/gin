@@ -6,10 +6,12 @@ package render
 
 import (
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -105,4 +107,45 @@ func TestReaderRenderConcurrentSharedHeaders(t *testing.T) {
 	}
 	wg.Wait()
 	require.NotContains(t, headers, "Content-Length")
+}
+
+// A lowercase content-length in a shared headers map must neither override the
+// explicit length (#5060) nor cause the map to be modified (#4899).
+func TestReaderRenderSharedLowercaseContentLength(t *testing.T) {
+	newHeaders := func() map[string]string {
+		return map[string]string{"content-length": "3", "Cache-Control": "public"}
+	}
+	render := func(headers map[string]string, length int) (string, error) {
+		w := httptest.NewRecorder()
+		err := Reader{
+			ContentLength: int64(length),
+			Reader:        strings.NewReader(strings.Repeat("a", length)),
+			Headers:       headers,
+		}.Render(w)
+		return w.Header().Get("Content-Length"), err
+	}
+
+	t.Run("sequential reuse", func(t *testing.T) {
+		headers := newHeaders()
+		for length := 10; length < 110; length++ {
+			got, err := render(headers, length)
+			require.NoError(t, err)
+			require.Equal(t, strconv.Itoa(length), got)
+			require.Equal(t, newHeaders(), headers)
+		}
+	})
+
+	t.Run("concurrent reuse", func(t *testing.T) {
+		headers := newHeaders()
+		var wg sync.WaitGroup
+		for length := 10; length < 110; length++ {
+			wg.Go(func() {
+				got, err := render(headers, length)
+				assert.NoError(t, err)
+				assert.Equal(t, strconv.Itoa(length), got)
+			})
+		}
+		wg.Wait()
+		assert.Equal(t, newHeaders(), headers)
+	})
 }
