@@ -1325,3 +1325,15 @@ func TestMappingSameTypeSiblingFields(t *testing.T) {
 	assert.Equal(t, 1, s.X.V)
 	assert.Equal(t, 1, s.Y.V)
 }
+
+func TestMappingRejectsNonPointer(t *testing.T) {
+	var s struct {
+		Name string `form:"name" header:"name" uri:"name"`
+	}
+	values := map[string][]string{"name": {"gin"}, "Name": {"gin"}}
+
+	require.ErrorContains(t, mapForm(s, values), "requires a pointer")
+	require.ErrorContains(t, mapURI(s, values), "requires a pointer")
+	require.ErrorContains(t, mapHeader(s, values), "requires a pointer")
+	assert.Empty(t, s.Name)
+}
