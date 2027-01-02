@@ -814,6 +814,47 @@ func TestBindingFormMultipart(t *testing.T) {
 	assert.Equal(t, "foo", obj.Bar)
 }
 
+func TestBindingFormMultipartToMap(t *testing.T) {
+	newRequest := func(t *testing.T) *http.Request {
+		t.Helper()
+		body := new(bytes.Buffer)
+		mw := multipart.NewWriter(body)
+		require.NoError(t, mw.WriteField("foo", "something"))
+		require.NoError(t, mw.WriteField("foo", "bar"))
+		require.NoError(t, mw.WriteField("hello", "world"))
+		require.NoError(t, mw.Close())
+
+		req := requestWithBody(http.MethodPost, "/", body.String())
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		return req
+	}
+	b := Default(http.MethodPost, MIMEMultipartPOSTForm)
+
+	// Should pick the last value, like the urlencoded form binding
+	obj := make(map[string]string)
+	require.NoError(t, b.Bind(newRequest(t), &obj))
+	assert.Equal(t, map[string]string{"foo": "bar", "hello": "world"}, obj)
+
+	obj = make(map[string]string)
+	require.NoError(t, b.Bind(newRequest(t), obj))
+	assert.Equal(t, map[string]string{"foo": "bar", "hello": "world"}, obj)
+
+	objSlice := make(map[string][]string)
+	require.NoError(t, b.Bind(newRequest(t), &objSlice))
+	assert.Equal(t, map[string][]string{"foo": {"something", "bar"}, "hello": {"world"}}, objSlice)
+
+	var objNil map[string]string
+	require.NoError(t, b.Bind(newRequest(t), &objNil))
+	assert.Equal(t, map[string]string{"foo": "bar", "hello": "world"}, objNil)
+
+	// A nil map passed by value can not be filled
+	var objNilByValue map[string]string
+	require.ErrorIs(t, b.Bind(newRequest(t), objNilByValue), errNilMap)
+
+	objInvalid := make(map[string]int)
+	require.ErrorIs(t, b.Bind(newRequest(t), &objInvalid), ErrConvertToMapString)
+}
+
 func TestBindingFormMultipartForMap(t *testing.T) {
 	req := createFormMultipartRequestForMap(t)
 	var obj FooStructForMapType
