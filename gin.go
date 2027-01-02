@@ -894,12 +894,18 @@ func serveError(c *Context, code int, defaultMessage []byte) {
 func redirectTrailingSlash(c *Context) {
 	req := c.Request
 	p := req.URL.Path
-	if prefix := path.Clean(c.Request.Header.Get("X-Forwarded-Prefix")); prefix != "." {
-		prefix = sanitizePathChars(prefix)
-		prefix = removeRepeatedChar(prefix, '/')
-
-		p = prefix + "/" + req.URL.Path
+	if trusted, _ := c.trustedProxy(); trusted {
+		if prefix := sanitizePathChars(c.Request.Header.Get("X-Forwarded-Prefix")); prefix != "" {
+			// Clean after sanitizing: removing characters can form new ".." segments.
+			prefix = path.Clean("/" + prefix)
+			p = strings.TrimRight(prefix, "/") + "/" + strings.TrimLeft(req.URL.Path, "/")
+		}
 	}
+	// Always keep the redirect target rooted at this server. A sanitized prefix
+	// or a request path cleaned by RemoveExtraSlash (e.g. "//evil.com/") could
+	// otherwise start with "//", which clients interpret as a host (open redirect),
+	// or lack a leading slash.
+	p = "/" + strings.TrimLeft(p, "/")
 	req.URL.Path = p + "/"
 	if length := len(p); length > 1 && p[length-1] == '/' {
 		req.URL.Path = p[:length-1]
@@ -908,11 +914,13 @@ func redirectTrailingSlash(c *Context) {
 }
 
 // sanitizePathChars removes unsafe characters from path strings,
-// keeping only ASCII letters, ASCII numbers, forward slashes, and hyphens.
+// keeping only forward slashes and the unreserved characters of RFC 3986:
+// ASCII letters, ASCII numbers, '-', '.', '_' and '~'.
+// The result can contain ".." segments, so callers must clean it.
 func sanitizePathChars(s string) string {
 	return strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '/' ||
-			r == '-' {
+			r == '-' || r == '.' || r == '_' || r == '~' {
 			return r
 		}
 		return -1
