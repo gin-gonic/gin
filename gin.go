@@ -786,6 +786,8 @@ func (engine *Engine) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 // This can be done by setting c.Request.URL.Path to your new target.
 // Disclaimer: You can loop yourself to deal with this, use wisely.
 func (engine *Engine) HandleContext(c *Context) {
+	engine.routeTreesUpdated.Do(engine.updateRouteTrees)
+
 	oldIndexValue := c.index
 	oldHandlers := c.handlers
 	c.reset()
