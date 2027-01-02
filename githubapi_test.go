@@ -309,6 +309,28 @@ func TestShouldBindUri(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
+func TestShouldBindUriRepeatedParams(t *testing.T) {
+	router := New()
+	router.GET("/compare/:id/:id", func(c *Context) {
+		var params struct {
+			First string `uri:"id"`
+			IDs   []int  `uri:"id"`
+		}
+		require.NoError(t, c.ShouldBindUri(&params))
+		assert.Equal(t, c.Param("id"), params.First)
+		assert.Equal(t, []int{12, 34}, params.IDs)
+
+		var pair struct {
+			IDs [2]int `uri:"id"`
+		}
+		require.NoError(t, c.ShouldBindUri(&pair))
+		assert.Equal(t, [2]int{12, 34}, pair.IDs)
+	})
+
+	w := PerformRequest(router, http.MethodGet, "/compare/12/34")
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
 func TestBindUri(t *testing.T) {
 	DefaultWriter = os.Stdout
 	router := New()

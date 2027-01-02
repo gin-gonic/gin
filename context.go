@@ -931,7 +931,7 @@ func (c *Context) ShouldBindHeader(obj any) error {
 func (c *Context) ShouldBindUri(obj any) error {
 	m := make(map[string][]string, len(c.Params))
 	for _, v := range c.Params {
-		m[v.Key] = []string{v.Value}
+		m[v.Key] = append(m[v.Key], v.Value)
 	}
 	return binding.Uri.BindUri(m, obj)
 }
