@@ -154,6 +154,9 @@ func TestBindingDefault(t *testing.T) {
 	assert.Equal(t, JSON, Default(http.MethodPost, MIMEJSON))
 	assert.Equal(t, JSON, Default(http.MethodPut, MIMEJSON))
 
+	assert.Equal(t, Plain, Default(http.MethodPost, MIMEPlain))
+	assert.Equal(t, Plain, Default(http.MethodPut, MIMEPlain))
+
 	assert.Equal(t, XML, Default(http.MethodPost, MIMEXML))
 	assert.Equal(t, XML, Default(http.MethodPut, MIMEXML2))
 
