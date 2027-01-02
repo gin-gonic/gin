@@ -318,6 +318,12 @@ func LoggerWithConfig(conf LoggerConfig) HandlerFunc {
 		// Start timer
 		start := time.Now()
 		path := c.Request.URL.Path
+		logPath := path
+		if c.engine.UseEscapedPath {
+			logPath = c.Request.URL.EscapedPath()
+		} else if c.engine.UseRawPath && c.Request.URL.RawPath != "" {
+			logPath = c.Request.URL.RawPath
+		}
 		raw := c.Request.URL.RawQuery
 
 		// Process request
@@ -346,10 +352,10 @@ func LoggerWithConfig(conf LoggerConfig) HandlerFunc {
 		param.BodySize = c.Writer.Size()
 
 		if raw != "" && !conf.SkipQueryString {
-			path = path + "?" + raw
+			logPath = logPath + "?" + raw
 		}
 
-		param.Path = path
+		param.Path = logPath
 
 		_, _ = io.WriteString(out, formatter(param))
 	}
