@@ -6,14 +6,25 @@ package render
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
+	"regexp"
 	"unicode"
 	"unicode/utf16"
 
 	"github.com/gin-gonic/gin/codec/json"
 	"github.com/gin-gonic/gin/internal/bytesconv"
+)
+
+// ErrInvalidJSONPCallback is returned when JsonpJSON.Callback is not a safe
+// JavaScript callback identifier or member expression.
+var ErrInvalidJSONPCallback = errors.New("invalid JSONP callback name")
+
+// validJSONPCallback matches safe JavaScript callback names such as `cb`,
+// `obj.cb`, `$jQuery_1.handle`, `callbacks[0]`, or Unicode identifiers.
+var validJSONPCallback = regexp.MustCompile(
+	`^[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*|\[\d+\])*$`,
 )
 
 // JSON contains the given interface object.
@@ -116,6 +127,9 @@ func (r SecureJSON) WriteContentType(w http.ResponseWriter) {
 
 // Render (JsonpJSON) marshals the given interface object and writes it and its callback with custom ContentType.
 func (r JsonpJSON) Render(w http.ResponseWriter) (err error) {
+	if r.Callback != "" && !validJSONPCallback.MatchString(r.Callback) {
+		return fmt.Errorf("%w: %q", ErrInvalidJSONPCallback, r.Callback)
+	}
 	r.WriteContentType(w)
 	ret, err := json.API.Marshal(r.Data)
 	if err != nil {
@@ -127,8 +141,7 @@ func (r JsonpJSON) Render(w http.ResponseWriter) (err error) {
 		return err
 	}
 
-	callback := template.JSEscapeString(r.Callback)
-	if _, err = w.Write(bytesconv.StringToBytes(callback)); err != nil {
+	if _, err = w.Write(bytesconv.StringToBytes(r.Callback)); err != nil {
 		return err
 	}
 
