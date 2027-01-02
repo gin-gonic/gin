@@ -1155,6 +1155,21 @@ func TestContextPostFormMapEmptyValues(t *testing.T) {
 	require.Equal(t, map[string]string{"price": "50"}, got)
 }
 
+func TestContextPostFormEmptySlices(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("tag=a&blank="))
+	c.Request.Header.Set("Content-Type", MIMEPOSTForm)
+	require.NoError(t, c.Request.ParseForm())
+
+	// Middleware can filter out all values without deleting the key.
+	form := c.Request.PostForm
+	form["tag"] = form["tag"][:0]
+	_, ok := c.GetPostFormArray("tag")
+	assert.False(t, ok)
+	assert.Equal(t, "fallback", c.DefaultPostForm("tag", "fallback"))
+	assert.Empty(t, c.DefaultPostForm("blank", "fallback"))
+}
+
 func TestContextPostFormQueryMethod(t *testing.T) {
 	newContext := func() *Context {
 		c, _ := CreateTestContext(httptest.NewRecorder())

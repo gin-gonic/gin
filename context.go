@@ -659,8 +659,8 @@ func (c *Context) initFormCache() {
 // a boolean value whether at least one value exists for the given key.
 func (c *Context) GetPostFormArray(key string) (values []string, ok bool) {
 	c.initFormCache()
-	values, ok = c.formCache[key]
-	return values, ok
+	values = c.formCache[key]
+	return values, len(values) > 0
 }
 
 // PostFormMap returns a map for a given form key.
