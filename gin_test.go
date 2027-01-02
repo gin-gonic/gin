@@ -1268,6 +1268,27 @@ func TestRouterQueryMethod(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w2.Code)
 }
 
+func TestRoutesSharedPrefixes(t *testing.T) {
+	r := New()
+	assert.Nil(t, r.Routes())
+	paths := []string{
+		"/orgs/:org/repos/:repo/issues",
+		"/orgs/:org/repos/:repo",
+		"/orgs/:org/repos/:repo/issues/:id",
+		"/orgs/:org/repos/:repo/files/*path",
+		"/orgs/:org",
+		"/orgs",
+	}
+	for _, path := range paths {
+		r.GET(path, handlerTest1)
+	}
+	var got []string
+	for _, route := range r.Routes() {
+		got = append(got, route.Path)
+	}
+	assert.ElementsMatch(t, paths, got)
+}
+
 func TestRouterParamRouteWithTrailingSlashSibling(t *testing.T) {
 	for _, redirectTrailingSlash := range []bool{false, true} {
 		// Case 1: Route /b/ and /:name, request /b

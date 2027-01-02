@@ -99,6 +99,17 @@ func cleanPath(p string) string {
 				w++
 			}
 
+			// If the element is already in place, find its end without
+			// calling bufApp for each byte.
+			if len(buf) == 0 && w == r {
+				w++ // The first byte is not a slash.
+				for w < n && p[w] != '/' {
+					w++
+				}
+				r = w + 1 // Skip the separator.
+				continue
+			}
+
 			// Copy element
 			for r < n && p[r] != '/' {
 				bufApp(&buf, p, w, p[r])
@@ -148,56 +159,4 @@ func bufApp(buf *[]byte, s string, w int, c byte) {
 		copy(b, s[:w])
 	}
 	b[w] = c
-}
-
-// removeRepeatedChar removes multiple consecutive 'char's from a string.
-// if s == "/a//b///c////" && char == '/', it returns "/a/b/c/"
-func removeRepeatedChar(s string, char byte) string {
-	// Check if there are any consecutive chars
-	hasRepeatedChar := false
-	for i := 1; i < len(s); i++ {
-		if s[i] == char && s[i-1] == char {
-			hasRepeatedChar = true
-			break
-		}
-	}
-	if !hasRepeatedChar {
-		return s
-	}
-
-	// Reasonably sized buffer on stack to avoid allocations in the common case.
-	buf := make([]byte, 0, stackBufSize)
-
-	// Invariants:
-	//      reading from s; r is index of next byte to process.
-	//      writing to buf; w is index of next byte to write.
-	r := 0
-	w := 0
-
-	for n := len(s); r < n; {
-		if s[r] == char {
-			// Write the first char
-			bufApp(&buf, s, w, char)
-			w++
-			r++
-
-			// Skip all consecutive chars
-			for r < n && s[r] == char {
-				r++
-			}
-		} else {
-			// Copy non-char character
-			bufApp(&buf, s, w, s[r])
-			w++
-			r++
-		}
-	}
-
-	// If the original string was not modified (or only shortened at the end),
-	// return the respective substring of the original string.
-	// Otherwise, return a new string from the buffer.
-	if len(buf) == 0 {
-		return s[:w]
-	}
-	return string(buf[:w])
 }

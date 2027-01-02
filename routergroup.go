@@ -255,7 +255,6 @@ func (group *RouterGroup) StaticFS(relativePath string, fs http.FileSystem) IRou
 
 func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileSystem) HandlerFunc {
 	absolutePath := group.calculateAbsolutePath(relativePath)
-	fileServer := http.StripPrefix(absolutePath, http.FileServer(fs))
 
 	return func(c *Context) {
 		switch fs.(type) {
@@ -273,9 +272,36 @@ func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileS
 			c.index = -1
 			return
 		}
-		f.Close()
+		// Hand the open file to the file server, so that it keeps applying
+		// all of its own rules without opening the file a second time.
+		opened := &openedFS{fs: fs, name: file, file: f}
+		defer opened.close()
 
-		fileServer.ServeHTTP(c.Writer, c.Request)
+		http.StripPrefix(absolutePath, http.FileServer(opened)).ServeHTTP(c.Writer, c.Request)
+	}
+}
+
+// openedFS is a per-request http.FileSystem that returns an already open file
+// once, and only for the exact name it was opened with. Any other name is
+// opened by the underlying file system.
+type openedFS struct {
+	fs   http.FileSystem
+	name string
+	file http.File // nil once handed over
+}
+
+func (o *openedFS) Open(name string) (http.File, error) {
+	if f := o.file; f != nil && name == o.name {
+		o.file = nil
+		return f, nil
+	}
+	return o.fs.Open(name)
+}
+
+// close closes the file if the file server never asked for it.
+func (o *openedFS) close() {
+	if o.file != nil {
+		o.file.Close()
 	}
 }
 
