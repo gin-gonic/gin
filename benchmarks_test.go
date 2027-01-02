@@ -17,6 +17,21 @@ func BenchmarkOneRoute(b *testing.B) {
 	runRequest(b, router, http.MethodGet, "/ping")
 }
 
+func BenchmarkRemoveExtraSlash(b *testing.B) {
+	router := New()
+	router.RemoveExtraSlash = true
+	router.GET("/api/v1/users/:id/profile", func(c *Context) {})
+	for _, tc := range []struct{ name, path string }{
+		{"shortID", "/api/v1/users/42/profile"},
+		{"uuid", "/api/v1/users/12345678-1234-1234-1234-123456789abc/profile"},
+		{"extraSlash", "/api//v1/users/42/profile"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			runRequest(b, router, http.MethodGet, tc.path)
+		})
+	}
+}
+
 func BenchmarkRecoveryMiddleware(b *testing.B) {
 	router := New()
 	router.Use(Recovery())
@@ -156,5 +171,21 @@ func runRequest(b *testing.B, r *Engine, method, path string) {
 	b.ResetTimer()
 	for b.Loop() {
 		r.ServeHTTP(w, req)
+	}
+}
+
+func BenchmarkListRoutes(b *testing.B) {
+	r := New()
+	for _, resource := range []string{"builds", "issues", "labels", "pulls", "releases", "workflows"} {
+		group := r.Group("/orgs/:org/repos/:repo/" + resource)
+		group.GET("", handlerTest1)
+		group.POST("", handlerTest1)
+		group.GET("/:id", handlerTest1)
+		group.PATCH("/:id", handlerTest1)
+		group.DELETE("/:id", handlerTest1)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		r.Routes()
 	}
 }

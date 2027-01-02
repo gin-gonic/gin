@@ -676,14 +676,18 @@ func (c *Context) GetPostFormMap(key string) (map[string]string, bool) {
 	return getMapFromFormData(c.formCache, key)
 }
 
-// getMapFromFormData return a map which satisfies conditions.
-// It parses from data with bracket notation like "key[subkey]=value" into a map.
+// getMapFromFormData parses bracket notation like "key[subkey]=value".
+// An exact key wins over nested keys. Among nested keys with the same
+// subkey, the lexicographically first full key wins regardless of map order.
 func getMapFromFormData(m map[string][]string, key string) (map[string]string, bool) {
 	d := make(map[string]string)
-	found := false
+	var nested map[string]string
 	keyLen := len(key)
 
 	for k, v := range m {
+		if len(v) == 0 {
+			continue
+		}
 		if len(k) < keyLen+3 { // key + "[" + at least one char + "]"
 			continue
 		}
@@ -692,13 +696,29 @@ func getMapFromFormData(m map[string][]string, key string) (map[string]string, b
 			continue
 		}
 
-		if subKey, _, ok := strings.Cut(k[keyLen+1:], "]"); ok && subKey != "" {
-			found = true
+		subKey, rest, ok := strings.Cut(k[keyLen+1:], "]")
+		if !ok || subKey == "" {
+			continue
+		}
+		if rest == "" {
 			d[subKey] = v[0]
+			continue
+		}
+
+		if nested == nil {
+			nested = make(map[string]string)
+		}
+		if prev, ok := nested[subKey]; !ok || k < prev {
+			nested[subKey] = k
 		}
 	}
 
-	return d, found
+	for subKey, k := range nested {
+		if _, ok := d[subKey]; !ok {
+			d[subKey] = m[k][0]
+		}
+	}
+	return d, len(d) > 0
 }
 
 // FormFile returns the first file for the provided form key.
@@ -1262,12 +1282,30 @@ func (c *Context) Render(code int, r render.Render) {
 	}
 }
 
+// renderTyped is Render for a concrete render type, so that r does not
+// escape to the heap.
+func renderTyped[R render.Render](c *Context, code int, r R) {
+	c.Status(code)
+
+	if !bodyAllowedForStatus(code) {
+		r.WriteContentType(c.Writer)
+		c.Writer.WriteHeaderNow()
+		return
+	}
+
+	if err := r.Render(c.Writer); err != nil {
+		// Pushing error to c.Errors
+		_ = c.Error(err)
+		c.Abort()
+	}
+}
+
 // HTML renders the HTTP template specified by its file name.
 // It also updates the HTTP code and sets the Content-Type as "text/html".
 // See http://golang.org/doc/articles/wiki/
 func (c *Context) HTML(code int, name string, obj any) {
 	if c.engine.HTMLRender == nil {
-		c.Render(code, render.HTML{})
+		renderTyped(c, code, render.HTML{})
 		return
 	}
 
@@ -1280,14 +1318,14 @@ func (c *Context) HTML(code int, name string, obj any) {
 // WARNING: we recommend using this only for development purposes since printing pretty JSON is
 // more CPU and bandwidth consuming. Use Context.JSON() instead.
 func (c *Context) IndentedJSON(code int, obj any) {
-	c.Render(code, render.IndentedJSON{Data: obj})
+	renderTyped(c, code, render.IndentedJSON{Data: obj})
 }
 
 // SecureJSON serializes the given struct as Secure JSON into the response body.
 // Default prepends "while(1);" to response body if the given struct is array values.
 // It also sets the Content-Type as "application/json".
 func (c *Context) SecureJSON(code int, obj any) {
-	c.Render(code, render.SecureJSON{Prefix: c.engine.secureJSONPrefix, Data: obj})
+	renderTyped(c, code, render.SecureJSON{Prefix: c.engine.secureJSONPrefix, Data: obj})
 }
 
 // JSONP serializes the given struct as JSON into the response body.
@@ -1296,70 +1334,70 @@ func (c *Context) SecureJSON(code int, obj any) {
 func (c *Context) JSONP(code int, obj any) {
 	callback := c.DefaultQuery("callback", "")
 	if callback == "" {
-		c.Render(code, render.JSON{Data: obj})
+		renderTyped(c, code, render.JSON{Data: obj})
 		return
 	}
-	c.Render(code, render.JsonpJSON{Callback: callback, Data: obj})
+	renderTyped(c, code, render.JsonpJSON{Callback: callback, Data: obj})
 }
 
 // JSON serializes the given struct as JSON into the response body.
 // It also sets the Content-Type as "application/json".
 func (c *Context) JSON(code int, obj any) {
-	c.Render(code, render.JSON{Data: obj})
+	renderTyped(c, code, render.JSON{Data: obj})
 }
 
 // AsciiJSON serializes the given struct as JSON into the response body with unicode to ASCII string.
 // It also sets the Content-Type as "application/json".
 func (c *Context) AsciiJSON(code int, obj any) {
-	c.Render(code, render.AsciiJSON{Data: obj})
+	renderTyped(c, code, render.AsciiJSON{Data: obj})
 }
 
 // PureJSON serializes the given struct as JSON into the response body.
 // PureJSON, unlike JSON, does not replace special html characters with their unicode entities.
 func (c *Context) PureJSON(code int, obj any) {
-	c.Render(code, render.PureJSON{Data: obj})
+	renderTyped(c, code, render.PureJSON{Data: obj})
 }
 
 // XML serializes the given struct as XML into the response body.
 // It also sets the Content-Type as "application/xml".
 func (c *Context) XML(code int, obj any) {
-	c.Render(code, render.XML{Data: obj})
+	renderTyped(c, code, render.XML{Data: obj})
 }
 
 // PDF writes the given PDF binary data into the response body.
 // It also sets the Content-Type as "application/pdf".
 func (c *Context) PDF(code int, data []byte) {
-	c.Render(code, render.PDF{Data: data})
+	renderTyped(c, code, render.PDF{Data: data})
 }
 
 // YAML serializes the given struct as YAML into the response body.
 func (c *Context) YAML(code int, obj any) {
-	c.Render(code, render.YAML{Data: obj})
+	renderTyped(c, code, render.YAML{Data: obj})
 }
 
 // TOML serializes the given struct as TOML into the response body.
 func (c *Context) TOML(code int, obj any) {
-	c.Render(code, render.TOML{Data: obj})
+	renderTyped(c, code, render.TOML{Data: obj})
 }
 
 // ProtoBuf serializes the given struct as ProtoBuf into the response body.
 func (c *Context) ProtoBuf(code int, obj any) {
-	c.Render(code, render.ProtoBuf{Data: obj})
+	renderTyped(c, code, render.ProtoBuf{Data: obj})
 }
 
 // BSON serializes the given struct as BSON into the response body.
 func (c *Context) BSON(code int, obj any) {
-	c.Render(code, render.BSON{Data: obj})
+	renderTyped(c, code, render.BSON{Data: obj})
 }
 
 // String writes the given string into the response body.
 func (c *Context) String(code int, format string, values ...any) {
-	c.Render(code, render.String{Format: format, Data: values})
+	renderTyped(c, code, render.String{Format: format, Data: values})
 }
 
 // Redirect returns an HTTP redirect to the specific location.
 func (c *Context) Redirect(code int, location string) {
-	c.Render(-1, render.Redirect{
+	renderTyped(c, -1, render.Redirect{
 		Code:     code,
 		Location: location,
 		Request:  c.Request,
@@ -1368,7 +1406,7 @@ func (c *Context) Redirect(code int, location string) {
 
 // Data writes some data into the body stream and updates the HTTP code.
 func (c *Context) Data(code int, contentType string, data []byte) {
-	c.Render(code, render.Data{
+	renderTyped(c, code, render.Data{
 		ContentType: contentType,
 		Data:        data,
 	})
@@ -1382,7 +1420,7 @@ func (c *Context) DataFromReader(
 	reader io.Reader,
 	extraHeaders map[string]string,
 ) {
-	c.Render(code, render.Reader{
+	renderTyped(c, code, render.Reader{
 		Headers:       extraHeaders,
 		ContentType:   contentType,
 		ContentLength: contentLength,
@@ -1427,7 +1465,7 @@ func (c *Context) FileAttachment(filepath, filename string) {
 
 // SSEvent writes a Server-Sent Event into the body stream.
 func (c *Context) SSEvent(name string, message any) {
-	c.Render(-1, sse.Event{
+	renderTyped(c, -1, sse.Event{
 		Event: name,
 		Data:  message,
 	})
@@ -1514,7 +1552,7 @@ func (c *Context) NegotiateFormat(offered ...string) string {
 	assert1(len(offered) > 0, "you must provide at least one offer")
 
 	if c.Accepted == nil {
-		c.Accepted = parseAccept(c.requestHeader("Accept"))
+		c.Accepted = parseAccept(strings.Join(c.Request.Header.Values("Accept"), ","))
 	}
 	if len(c.Accepted) == 0 {
 		return offered[0]
