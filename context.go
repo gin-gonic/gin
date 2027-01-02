@@ -1569,9 +1569,12 @@ func (c *Context) SetAccepted(formats ...string) {
 
 // hasRequestContext returns whether c.Request has Context and fallback.
 func (c *Context) hasRequestContext() bool {
-	hasFallback := c.engine != nil && c.engine.ContextWithFallback
-	hasRequestContext := c.Request != nil && c.Request.Context() != nil
-	return hasFallback && hasRequestContext
+	// Without the fallback, don't read c.Request: a library may call this from its own
+	// goroutine after the handler has returned, when c is already used for another request.
+	if c.engine == nil || !c.engine.ContextWithFallback {
+		return false
+	}
+	return c.Request != nil && c.Request.Context() != nil
 }
 
 // Deadline returns that there is no deadline (ok==false) when c.Request has no Context.
