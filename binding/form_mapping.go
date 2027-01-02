@@ -89,6 +89,10 @@ func (form formSource) TrySet(
 }
 
 func mappingByPtr(ptr any, setter setter, tag string) error {
+	// A struct passed by value cannot be set, and reflect would panic on the first field.
+	if reflect.ValueOf(ptr).Kind() == reflect.Struct {
+		return fmt.Errorf("binding requires a pointer, got %T", ptr)
+	}
 	_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag, nil)
 	return err
 }
@@ -555,6 +559,13 @@ func setArray(vals []string, value reflect.Value, field reflect.StructField, opt
 }
 
 func setSlice(vals []string, value reflect.Value, field reflect.StructField, opt setOptions) error {
+	if dst, ok := reflect.TypeAssert[*[]string](value.Addr()); ok {
+		// Keep the bound slice independent of the request's form values.
+		*dst = make([]string, len(vals))
+		copy(*dst, vals)
+		return nil
+	}
+
 	slice := reflect.MakeSlice(value.Type(), len(vals), len(vals))
 	err := setArray(vals, slice, field, opt)
 	if err != nil {

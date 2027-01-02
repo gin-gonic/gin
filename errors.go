@@ -6,6 +6,7 @@ package gin
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 
@@ -54,17 +55,27 @@ func (msg *Error) SetMeta(data any) *Error {
 // JSON creates a properly formatted JSON
 func (msg *Error) JSON() any {
 	jsonData := H{}
-	if msg.Meta != nil {
-		value := reflect.ValueOf(msg.Meta)
+	switch meta := msg.Meta.(type) {
+	case nil:
+	case H:
+		// Fast path: no reflection for the most common map types.
+		jsonData = make(H, len(meta)+1)
+		maps.Copy(jsonData, meta)
+	case map[string]any:
+		jsonData = make(H, len(meta)+1)
+		maps.Copy(jsonData, meta)
+	default:
+		value := reflect.ValueOf(meta)
 		switch value.Kind() {
 		case reflect.Struct:
-			return msg.Meta
+			return meta
 		case reflect.Map:
-			for _, key := range value.MapKeys() {
-				jsonData[key.String()] = value.MapIndex(key).Interface()
+			jsonData = make(H, value.Len()+1)
+			for iter := value.MapRange(); iter.Next(); {
+				jsonData[iter.Key().String()] = iter.Value().Interface()
 			}
 		default:
-			jsonData["meta"] = msg.Meta
+			jsonData["meta"] = meta
 		}
 	}
 	if _, ok := jsonData["error"]; !ok {
