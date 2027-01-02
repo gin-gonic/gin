@@ -74,7 +74,7 @@ func CustomRecoveryWithWriter(out io.Writer, handle RecoveryFunc) HandlerFunc {
 						logger.Printf("%s\n%s%s", rec, secureRequestDump(c.Request), reset)
 					case IsDebugging():
 						logger.Printf(
-							"[Recovery] %s panic recovered:\n%s\n%s\n%s%s",
+							"[Recovery] %s panic recovered:\n%s\n%v\n%s%s",
 							timeFormat(
 								time.Now(),
 							),
@@ -84,7 +84,7 @@ func CustomRecoveryWithWriter(out io.Writer, handle RecoveryFunc) HandlerFunc {
 							reset,
 						)
 					default:
-						logger.Printf("[Recovery] %s panic recovered:\n%s\n%s%s",
+						logger.Printf("[Recovery] %s panic recovered:\n%v\n%s%s",
 							timeFormat(time.Now()), rec, stack(stackSkip), reset)
 					}
 				}
