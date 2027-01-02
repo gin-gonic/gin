@@ -1,16 +1,17 @@
 # Gin Benchmark Report
 
-**Machine:** Apple M4 Pro
-**OS:** macOS (Darwin 25.3.0), arm64
-**Date:** March 15th, 2026
-**Gin Version:** v1.12.0
-**Go Version:** 1.25.8 darwin/arm64
-**Source:** [Go HTTP Router Benchmark](https://github.com/gin-gonic/go-http-routing-benchmark)
+**Machine:** Apple M3
+**OS:** macOS (Darwin 27.3.0), arm64
+**Date:** January 2nd, 2027
+**Gin Version:** v1.13.0
+**Go Version:** 1.27.3 darwin/arm64
+**Source:** [Go HTTP Router Benchmark](https://github.com/gin-gonic/go-http-routing-benchmark) ([raw output](https://github.com/gin-gonic/go-http-routing-benchmark/blob/12b67e405420b02bcfe19bfaa66dc9f0342bd6a3/results/apple-m3-go1.27.3.txt))
 
 ---
 
 ## Table of Contents
 
+- [Methodology](#methodology)
 - [Summary](#summary)
 - [Memory Consumption](#memory-consumption)
 - [Benchmark Results](#benchmark-results)
@@ -26,108 +27,108 @@
 
 ---
 
+## Methodology
+
+Each value is the median of 10 interleaved 100 ms runs, each in its own process. To reproduce the results, run `./bench.sh` in the [benchmark repository](https://github.com/gin-gonic/go-http-routing-benchmark).
+
+| Router       | Version                    |
+| :----------- | :------------------------- |
+| Beego        | v2.3.10                    |
+| Chi          | v5.5.0                     |
+| Echo         | v5.5.0                     |
+| Fiber        | v3.8.0                     |
+| Gin          | v1.13.0                    |
+| GoRestful    | v3.14.0                    |
+| HttpRouter   | v1.3.0                     |
+| HttpServeMux | Go 1.27.3 standard library |
+
+> These results are not directly comparable with earlier versions of this report: the machine, Go version, router versions, and benchmark method have all changed. BunRouter, HttpTreeMux, Macaron, Goji v2, and GorillaMux are no longer part of the benchmark suite.
+
+---
+
 ## Summary
 
 The table below ranks all routers by **GitHub API throughput** (203 routes, all methods), which best represents real-world routing workloads. _Lower ns/op is better._
 
-| Rank | Router        |     ns/op |      B/op | allocs/op |     Zero-alloc     |
-| :--: | :------------ | --------: | --------: | --------: | :----------------: |
-|  1   | **Gin**       |     9,944 |         0 |         0 | :white_check_mark: |
-|  2   | **BunRouter** |    10,281 |         0 |         0 | :white_check_mark: |
-|  3   | **Echo**      |    11,072 |         0 |         0 | :white_check_mark: |
-|  4   | HttpRouter    |    15,059 |    13,792 |       167 |                    |
-|  5   | HttpTreeMux   |    49,302 |    65,856 |       671 |                    |
-|  6   | Chi           |    94,376 |   130,817 |       740 |                    |
-|  7   | Beego         |   101,941 |    71,456 |       609 |                    |
-|  8   | Fiber         |   109,148 |         0 |         0 | :white_check_mark: |
-|  9   | Macaron       |   121,785 |   147,784 |     1,624 |                    |
-|  10  | Goji v2       |   242,849 |   313,744 |     3,712 |                    |
-|  11  | GoRestful     |   885,678 | 1,006,744 |     3,009 |                    |
-|  12  | GorillaMux    | 1,316,844 |   225,667 |     1,588 |                    |
+| Rank | Router         |   ns/op | vs. fastest |      B/op | allocs/op |     Zero-alloc     |
+| :--: | :------------- | ------: | ----------: | --------: | --------: | :----------------: |
+|  1   | **Gin**        |  11,927 |        1.0x |         0 |         0 | :white_check_mark: |
+|  2   | **HttpRouter** |  15,169 |        1.3x |    13,792 |       167 |                    |
+|  3   | **Echo**       |  18,600 |        1.6x |         0 |         0 | :white_check_mark: |
+|  4   | Fiber †        |  24,884 |        2.1x |         0 |         0 | :white_check_mark: |
+|  5   | HttpServeMux   |  43,565 |        3.7x |     9,744 |       337 |                    |
+|  6   | Chi            |  95,098 |        8.0x |   130,824 |       740 |                    |
+|  7   | Beego          | 172,038 |       14.4x |    88,296 |       884 |                    |
+|  8   | GoRestful      | 830,572 |       69.6x | 1,008,529 |     3,009 |                    |
 
 **Key takeaways:**
 
-- **Gin**, **BunRouter**, and **Echo** form the top tier — all achieve zero heap allocations and route the full GitHub API in ~10 us.
-- **HttpRouter** remains extremely fast but incurs 1 alloc per parameterized route (167 allocs for 203 routes).
-- **Fiber** also achieves zero allocations, but its fasthttp-based benchmark infrastructure adds per-iteration reset overhead — do not compare its absolute ns/op directly with net/http routers.
-- **GorillaMux** and **GoRestful** are feature-rich but orders of magnitude slower, making them less suitable for latency-sensitive applications.
+- **Gin** is the fastest router on all three API workloads (GitHub, Google+, and Parse), routing the full GitHub API in ~12 us with zero heap allocations.
+- **HttpRouter** is the fastest on static routes. On the GitHub API it follows Gin at ~15 us, with 1 alloc per parameterized route (167 allocs for 203 routes).
+- **Echo** and **Fiber** are also allocation-free, at ~19 us and ~25 us.
+- **HttpServeMux**, the standard library's `http.ServeMux`, takes 3.7x as long as Gin but less than half as long as Chi.
+- **Chi** and **Beego** take 8x and 14x as long as Gin, and both allocate on every request.
+- **GoRestful** is feature-rich but takes 70x as long as Gin, making it less suitable for latency-sensitive applications.
 
-> **Fiber caveat:** Fiber benchmarks use `fasthttp.RequestCtx` with per-iteration Reset, which adds constant overhead not present in net/http benchmarks. Fiber-vs-Fiber comparisons are valid; cross-framework comparisons should be interpreted with care.
+> **† Fiber caveat:** Fiber runs on fasthttp instead of `net/http`, so it uses its own benchmark loop. Requests are parsed before timing starts, as in the `net/http` benchmarks, but each iteration also resets the response body. Only routing and the handler are measured, not connection handling or HTTP parsing, so small differences from the other routers should not be over-interpreted.
 
 ---
 
 ## Memory Consumption
 
-Memory required for loading the routing structure (lower is better). Sorted by bytes ascending.
+Heap memory retained after loading the routing structure (lower is better). Sorted by bytes ascending.
 
 ### Static Routes: 157
 
-| Router         |      Bytes |
-| :------------- | ---------: |
-| **HttpRouter** | **21,680** |
-| **Gin**        | **34,408** |
-| **Macaron**    | **36,976** |
-| BunRouter      |     51,232 |
-| Fiber          |     59,248 |
-| HttpServeMux   |     71,728 |
-| HttpTreeMux    |     73,448 |
-| Chi            |     83,160 |
-| Echo           |     91,976 |
-| Beego          |     98,824 |
-| Goji v2        |    117,952 |
-| GorillaMux     |    599,496 |
-| GoRestful      |    819,704 |
+| Router           |      Bytes |
+| :--------------- | ---------: |
+| **HttpRouter**   | **21,704** |
+| **Gin**          | **34,432** |
+| **HttpServeMux** | **76,104** |
+| Chi              |     83,184 |
+| Beego            |     95,832 |
+| Echo             |    126,168 |
+| Fiber            |    186,904 |
+| GoRestful        |    836,208 |
 
 ### GitHub API Routes: 203
 
-| Router          |      Bytes |
-| :-------------- | ---------: |
-| **HttpRouter**  | **37,072** |
-| **Gin**         | **58,840** |
-| **HttpTreeMux** | **78,800** |
-| Macaron         |     90,632 |
-| BunRouter       |     93,776 |
-| Chi             |     94,888 |
-| Echo            |    117,784 |
-| Goji v2         |    118,640 |
-| Beego           |    150,840 |
-| Fiber           |    163,832 |
-| GoRestful       |  1,270,848 |
-| GorillaMux      |  1,319,696 |
+| Router         |      Bytes |
+| :------------- | ---------: |
+| **HttpRouter** | **37,096** |
+| **Gin**        | **58,864** |
+| **Chi**        | **94,912** |
+| HttpServeMux   |    114,616 |
+| Beego          |    143,736 |
+| Echo           |    152,896 |
+| Fiber          |    273,792 |
+| GoRestful      |    949,672 |
 
 ### Google+ API Routes: 13
 
-| Router         |     Bytes |
-| :------------- | --------: |
-| **HttpRouter** | **2,776** |
-| **Gin**        | **4,576** |
-| **BunRouter**  | **7,360** |
-| HttpTreeMux    |     7,440 |
-| Chi            |     8,008 |
-| Goji v2        |     8,096 |
-| Macaron        |     8,672 |
-| Beego          |    10,256 |
-| Fiber          |    10,840 |
-| Echo           |    10,968 |
-| GorillaMux     |    68,000 |
-| GoRestful      |    72,536 |
+| Router           |     Bytes |
+| :--------------- | --------: |
+| **HttpRouter**   | **2,800** |
+| **Gin**          | **4,600** |
+| **HttpServeMux** | **7,728** |
+| Chi              |     8,032 |
+| Beego            |    10,400 |
+| Echo             |    12,144 |
+| Fiber            |    25,464 |
+| GoRestful        |    69,520 |
 
 ### Parse API Routes: 26
 
-| Router          |     Bytes |
-| :-------------- | --------: |
-| **HttpRouter**  | **5,024** |
-| **Gin**         | **7,896** |
-| **HttpTreeMux** | **7,848** |
-| BunRouter       |     9,336 |
-| Chi             |     9,656 |
-| Echo            |    13,816 |
-| Macaron         |    13,704 |
-| Fiber           |    15,352 |
-| Goji v2         |    16,064 |
-| Beego           |    19,256 |
-| GorillaMux      |   105,384 |
-| GoRestful       |   121,200 |
+| Router         |     Bytes |
+| :------------- | --------: |
+| **HttpRouter** | **5,048** |
+| **Gin**        | **7,920** |
+| **Chi**        | **9,680** |
+| HttpServeMux   |    14,248 |
+| Echo           |    16,592 |
+| Beego          |    19,200 |
+| Fiber          |    34,000 |
+| GoRestful      |    76,808 |
 
 ---
 
@@ -137,78 +138,61 @@ Memory required for loading the routing structure (lower is better). Sorted by b
 
 Routing all 203 GitHub API endpoints per operation.
 
-| Rank | Router        |     ns/op |      B/op | allocs/op |
-| :--: | :------------ | --------: | --------: | --------: |
-|  1   | **Gin**       |     9,944 |         0 |         0 |
-|  2   | **BunRouter** |    10,281 |         0 |         0 |
-|  3   | **Echo**      |    11,072 |         0 |         0 |
-|  4   | HttpRouter    |    15,059 |    13,792 |       167 |
-|  5   | HttpTreeMux   |    49,302 |    65,856 |       671 |
-|  6   | Chi           |    94,376 |   130,817 |       740 |
-|  7   | Beego         |   101,941 |    71,456 |       609 |
-|  8   | Fiber         |   109,148 |         0 |         0 |
-|  9   | Macaron       |   121,785 |   147,784 |     1,624 |
-|  10  | Goji v2       |   242,849 |   313,744 |     3,712 |
-|  11  | GoRestful     |   885,678 | 1,006,744 |     3,009 |
-|  12  | GorillaMux    | 1,316,844 |   225,667 |     1,588 |
+| Rank | Router         |   ns/op | vs. fastest |      B/op | allocs/op |
+| :--: | :------------- | ------: | ----------: | --------: | --------: |
+|  1   | **Gin**        |  11,927 |        1.0x |         0 |         0 |
+|  2   | **HttpRouter** |  15,169 |        1.3x |    13,792 |       167 |
+|  3   | **Echo**       |  18,600 |        1.6x |         0 |         0 |
+|  4   | Fiber †        |  24,884 |        2.1x |         0 |         0 |
+|  5   | HttpServeMux   |  43,565 |        3.7x |     9,744 |       337 |
+|  6   | Chi            |  95,098 |        8.0x |   130,824 |       740 |
+|  7   | Beego          | 172,038 |       14.4x |    88,296 |       884 |
+|  8   | GoRestful      | 830,572 |       69.6x | 1,008,529 |     3,009 |
 
 ### Google+ API (13 routes)
 
 Routing all 13 Google+ API endpoints per operation.
 
-| Rank | Router        |  ns/op |   B/op | allocs/op |
-| :--: | :------------ | -----: | -----: | --------: |
-|  1   | **BunRouter** |  348.5 |      0 |         0 |
-|  2   | **Gin**       |  429.7 |      0 |         0 |
-|  3   | **Echo**      |  451.1 |      0 |         0 |
-|  4   | HttpRouter    |  668.6 |    640 |        11 |
-|  5   | HttpTreeMux   |  2,428 |  4,032 |        38 |
-|  6   | Fiber         |  2,506 |      0 |         0 |
-|  7   | Chi           |  5,333 |  8,480 |        48 |
-|  8   | Beego         |  5,927 |  4,576 |        39 |
-|  9   | Macaron       |  7,294 |  9,464 |       104 |
-|  10  | Goji v2       |  8,000 | 15,120 |       115 |
-|  11  | GorillaMux    | 14,707 | 14,448 |       102 |
-|  12  | GoRestful     | 24,189 | 60,720 |       193 |
+| Rank | Router         |  ns/op | vs. fastest |   B/op | allocs/op |
+| :--: | :------------- | -----: | ----------: | -----: | --------: |
+|  1   | **Gin**        |  528.8 |        1.0x |      0 |         0 |
+|  2   | **HttpRouter** |  648.0 |        1.2x |    640 |        11 |
+|  3   | **Echo**       |  762.1 |        1.4x |      0 |         0 |
+|  4   | Fiber †        |  923.5 |        1.7x |      0 |         0 |
+|  5   | HttpServeMux   |  2,026 |        3.8x |    336 |        16 |
+|  6   | Chi            |  4,884 |        9.2x |  8,480 |        48 |
+|  7   | Beego          |  9,156 |       17.3x |  5,280 |        54 |
+|  8   | GoRestful      | 21,222 |       40.1x | 60,800 |       193 |
 
 ### Parse API (26 routes)
 
 Routing all 26 Parse API endpoints per operation.
 
-| Rank | Router        |  ns/op |    B/op | allocs/op |
-| :--: | :------------ | -----: | ------: | --------: |
-|  1   | **BunRouter** |  588.2 |       0 |         0 |
-|  2   | **Gin**       |  712.1 |       0 |         0 |
-|  3   | **Echo**      |  742.1 |       0 |         0 |
-|  4   | HttpRouter    |  948.5 |     640 |        16 |
-|  5   | HttpTreeMux   |  3,372 |   5,728 |        51 |
-|  6   | Fiber         |  4,250 |       0 |         0 |
-|  7   | Chi           |  8,863 |  14,944 |        84 |
-|  8   | Beego         | 10,541 |   9,152 |        78 |
-|  9   | Macaron       | 13,635 |  18,928 |       208 |
-|  10  | Goji v2       | 13,264 |  29,456 |       199 |
-|  11  | GorillaMux    | 25,886 |  26,960 |       198 |
-|  12  | GoRestful     | 54,780 | 131,728 |       380 |
+| Rank | Router         |  ns/op | vs. fastest |    B/op | allocs/op |
+| :--: | :------------- | -----: | ----------: | ------: | --------: |
+|  1   | **Gin**        |  915.5 |        1.0x |       0 |         0 |
+|  2   | **HttpRouter** |  955.0 |        1.0x |     640 |        16 |
+|  3   | **Echo**       |  1,401 |        1.5x |       0 |         0 |
+|  4   | Fiber †        |  1,564 |        1.7x |       0 |         0 |
+|  5   | HttpServeMux   |  3,266 |        3.6x |     352 |        19 |
+|  6   | Chi            |  8,924 |        9.7x |  14,944 |        84 |
+|  7   | Beego          | 17,381 |       19.0x |  11,376 |       121 |
+|  8   | GoRestful      | 50,703 |       55.4x | 131,800 |       380 |
 
 ### Static Routes (157 routes)
 
-Routing all 157 static routes per operation. Includes http.ServeMux as baseline.
+Routing all 157 static routes per operation.
 
-| Rank | Router          |   ns/op |    B/op | allocs/op |
-| :--: | :-------------- | ------: | ------: | --------: |
-|  1   | **HttpRouter**  |   4,177 |       0 |         0 |
-|  2   | **HttpTreeMux** |   5,363 |       0 |         0 |
-|  3   | **Gin**         |   5,528 |       0 |         0 |
-|  4   | BunRouter       |   5,997 |       0 |         0 |
-|  5   | Echo            |   6,897 |       0 |         0 |
-|  —   | HttpServeMux    |  18,172 |       0 |         0 |
-|  6   | Fiber           |  29,310 |       0 |         0 |
-|  7   | Chi             |  41,317 |  57,776 |       314 |
-|  8   | Beego           |  68,255 |  55,264 |       471 |
-|  9   | Macaron         |  81,824 | 114,296 |     1,256 |
-|  10  | Goji v2         |  84,459 | 175,840 |     1,099 |
-|  11  | GorillaMux      | 302,825 | 133,137 |     1,099 |
-|  12  | GoRestful       | 436,510 | 677,824 |     2,193 |
+| Rank | Router         |   ns/op | vs. fastest |    B/op | allocs/op |
+| :--: | :------------- | ------: | ----------: | ------: | --------: |
+|  1   | **HttpRouter** |   5,002 |        1.0x |       0 |         0 |
+|  2   | **Gin**        |   6,996 |        1.4x |       0 |         0 |
+|  3   | **Echo**       |  10,781 |        2.2x |       0 |         0 |
+|  4   | Fiber †        |  12,481 |        2.5x |       0 |         0 |
+|  5   | HttpServeMux   |  16,034 |        3.2x |       0 |         0 |
+|  6   | Chi            |  44,149 |        8.8x |  57,779 |       314 |
+|  7   | Beego          |  96,672 |       19.3x |  60,117 |       627 |
+|  8   | GoRestful      | 452,494 |       90.5x | 677,825 |     2,193 |
 
 ---
 
@@ -218,74 +202,60 @@ Routing all 157 static routes per operation. Includes http.ServeMux as baseline.
 
 Route: `/user/:name` — Request: `GET /user/gordon`
 
-| Rank | Router        | ns/op |  B/op | allocs/op |
-| :--: | :------------ | ----: | ----: | --------: |
-|  1   | **BunRouter** | 12.22 |     0 |         0 |
-|  2   | **Echo**      | 17.75 |     0 |         0 |
-|  3   | **Gin**       | 23.31 |     0 |         0 |
-|  4   | HttpRouter    | 31.88 |    32 |         1 |
-|  5   | Fiber         | 114.4 |     0 |         0 |
-|  6   | HttpTreeMux   | 165.0 |   352 |         3 |
-|  7   | Chi           | 332.2 |   704 |         4 |
-|  8   | Beego         | 348.8 |   352 |         3 |
-|  9   | Goji v2       | 494.3 | 1,136 |         8 |
-|  10  | GorillaMux    | 630.6 | 1,152 |         8 |
-|  11  | Macaron       | 708.0 | 1,064 |        10 |
-|  12  | GoRestful     | 1,394 | 4,600 |        15 |
+| Rank | Router         | ns/op | vs. fastest |  B/op | allocs/op |
+| :--: | :------------- | ----: | ----------: | ----: | --------: |
+|  1   | **Gin**        | 26.16 |        1.0x |     0 |         0 |
+|  2   | **HttpRouter** | 34.41 |        1.3x |    32 |         1 |
+|  3   | **Echo**       | 37.47 |        1.4x |     0 |         0 |
+|  4   | Fiber †        | 45.37 |        1.7x |     0 |         0 |
+|  5   | HttpServeMux   | 93.24 |        3.6x |    16 |         1 |
+|  6   | Chi            | 310.5 |       11.9x |   704 |         4 |
+|  7   | Beego          | 518.5 |       19.8x |   384 |         4 |
+|  8   | GoRestful      | 1,366 |       52.2x | 4,600 |        15 |
 
 ### 5 Params
 
 Route: `/:a/:b/:c/:d/:e` — Request: `GET /test/test/test/test/test`
 
-| Rank | Router        | ns/op |  B/op | allocs/op |
-| :--: | :------------ | ----: | ----: | --------: |
-|  1   | **BunRouter** | 41.86 |     0 |         0 |
-|  2   | **Echo**      | 43.76 |     0 |         0 |
-|  3   | **Gin**       | 44.20 |     0 |         0 |
-|  4   | HttpRouter    | 83.74 |   160 |         1 |
-|  5   | Fiber         | 271.6 |     0 |         0 |
-|  6   | HttpTreeMux   | 358.8 |   576 |         6 |
-|  7   | Chi           | 453.7 |   704 |         4 |
-|  8   | Beego         | 480.3 |   352 |         3 |
-|  9   | Goji v2       | 532.4 | 1,200 |         8 |
-|  10  | Macaron       | 799.7 | 1,064 |        10 |
-|  11  | GorillaMux    | 972.6 | 1,216 |         8 |
-|  12  | GoRestful     | 1,579 | 4,712 |        15 |
+| Rank | Router       | ns/op | vs. fastest |  B/op | allocs/op |
+| :--: | :----------- | ----: | ----------: | ----: | --------: |
+|  1   | **Gin**      | 48.86 |        1.0x |     0 |         0 |
+|  2   | **Echo**     | 74.95 |        1.5x |     0 |         0 |
+|  3   | **Fiber** †  | 85.19 |        1.7x |     0 |         0 |
+|  4   | HttpRouter   | 92.32 |        1.9x |   160 |         1 |
+|  5   | HttpServeMux | 270.4 |        5.5x |   240 |         4 |
+|  6   | Chi          | 531.5 |       10.9x |   704 |         4 |
+|  7   | Beego        | 853.6 |       17.5x |   432 |         4 |
+|  8   | GoRestful    | 1,586 |       32.5x | 4,712 |        15 |
 
 ### 20 Params
 
 Route: `/:a/:b/.../:t` (20 segments) — Request: `GET /a/b/.../t`
 
-| Rank | Router        | ns/op |  B/op | allocs/op |
-| :--: | :------------ | ----: | ----: | --------: |
-|  1   | **Gin**       | 121.7 |     0 |         0 |
-|  2   | **Echo**      | 127.5 |     0 |         0 |
-|  3   | **BunRouter** | 211.4 |     0 |         0 |
-|  4   | HttpRouter    | 290.2 |   704 |         1 |
-|  5   | Fiber         | 466.1 |     0 |         0 |
-|  6   | Goji v2       | 745.3 | 1,440 |         8 |
-|  7   | Beego         | 1,099 |   352 |         3 |
-|  8   | Chi           | 1,805 | 2,504 |         9 |
-|  9   | HttpTreeMux   | 1,857 | 3,144 |        13 |
-|  10  | Macaron       | 2,058 | 2,864 |        15 |
-|  11  | GorillaMux    | 2,223 | 3,272 |        13 |
-|  12  | GoRestful     | 3,337 | 7,008 |        20 |
+| Rank | Router       | ns/op | vs. fastest |  B/op | allocs/op |
+| :--: | :----------- | ----: | ----------: | ----: | --------: |
+|  1   | **Gin**      | 142.4 |        1.0x |     0 |         0 |
+|  2   | **Echo**     | 239.5 |        1.7x |     0 |         0 |
+|  3   | **Fiber** †  | 253.8 |        1.8x |     0 |         0 |
+|  4   | HttpRouter   | 283.8 |        2.0x |   704 |         1 |
+|  5   | HttpServeMux | 718.5 |        5.0x | 1,008 |         6 |
+|  6   | Chi          | 2,234 |       15.7x | 2,504 |         9 |
+|  7   | GoRestful    | 3,154 |       22.2x | 7,008 |        20 |
+|  8   | Beego        | 3,449 |       24.2x |   672 |         4 |
 
 ### Param Write
 
 Route: `/user/:name` with response write — Request: `GET /user/gordon`
 
-| Rank | Router        | ns/op |  B/op | allocs/op |
-| :--: | :------------ | ----: | ----: | --------: |
-|  1   | **BunRouter** | 25.86 |     0 |         0 |
-|  2   | **Gin**       | 27.65 |     0 |         0 |
-|  3   | HttpRouter    | 37.40 |    32 |         1 |
-|  4   | Echo          | 47.94 |     8 |         1 |
-|  5   | Fiber         | 125.7 |     0 |         0 |
-|  6   | HttpTreeMux   | 180.4 |   352 |         3 |
-|  7   | Chi           | 348.3 |   704 |         4 |
-|  8   | Beego         | 386.1 |   360 |         4 |
-|  9   | Goji v2       | 516.9 | 1,168 |        10 |
-|  10  | GorillaMux    | 665.5 | 1,152 |         8 |
-|  11  | Macaron       | 784.3 | 1,112 |        13 |
-|  12  | GoRestful     | 1,534 | 4,608 |        16 |
+| Rank | Router         | ns/op | vs. fastest |  B/op | allocs/op |
+| :--: | :------------- | ----: | ----------: | ----: | --------: |
+|  1   | **HttpRouter** | 38.80 |        1.0x |    32 |         1 |
+|  2   | **Gin**        | 42.80 |        1.1x |     0 |         0 |
+|  3   | **Fiber** †    | 63.81 |        1.6x |     0 |         0 |
+|  4   | Echo           | 67.34 |        1.7x |     8 |         1 |
+|  5   | HttpServeMux   | 99.00 |        2.6x |    16 |         1 |
+|  6   | Chi            | 322.1 |        8.3x |   704 |         4 |
+|  7   | Beego          | 536.2 |       13.8x |   392 |         5 |
+|  8   | GoRestful      | 1,366 |       35.2x | 4,608 |        16 |
+
+> The order of the top two is not conclusive: according to the benchmark repository, Gin speeds up from about 42 ns to 34 ns once this benchmark has run for about a second, which the 100 ms runs do not reach.
