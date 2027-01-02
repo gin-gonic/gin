@@ -41,6 +41,19 @@ func (err SliceValidationError) Error() string {
 	return b.String()
 }
 
+// Unwrap returns the errors of the failed elements, so errors.Is and errors.As
+// can match them, for example to get the validator.ValidationErrors of an element.
+func (err SliceValidationError) Unwrap() []error {
+	errs := make([]error, 0, len(err))
+	for _, e := range err {
+		// errors requires that an Unwrap() []error result holds no nil error.
+		if e != nil {
+			errs = append(errs, e)
+		}
+	}
+	return errs
+}
+
 var _ StructValidator = (*defaultValidator)(nil)
 
 // ValidateStruct receives any kind of type, but only performed struct or pointer to struct type.

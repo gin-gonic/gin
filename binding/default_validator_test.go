@@ -7,6 +7,10 @@ package binding
 import (
 	"errors"
 	"testing"
+
+	"github.com/go-playground/validator/v10"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSliceValidationError(t *testing.T) {
@@ -52,6 +56,47 @@ func TestSliceValidationError(t *testing.T) {
 			if got := tt.err.Error(); got != tt.want {
 				t.Errorf("SliceValidationError.Error() = %v, want %v", got, tt.want)
 			}
+		})
+	}
+}
+
+func TestSliceValidationErrorUnwrap(t *testing.T) {
+	errFirst := errors.New("first error")
+	errLast := errors.New("last error")
+	err := SliceValidationError{errFirst, nil, errLast}
+
+	assert.Equal(t, []error{errFirst, errLast}, err.Unwrap())
+	require.ErrorIs(t, err, errFirst)
+	require.ErrorIs(t, err, errLast)
+	require.NotErrorIs(t, err, errors.New("other error"))
+	assert.Empty(t, SliceValidationError{}.Unwrap())
+}
+
+func TestSliceValidationErrorAsValidationErrors(t *testing.T) {
+	type item struct {
+		Name string `json:"name" binding:"required"`
+	}
+
+	tests := []struct {
+		name string
+		body string
+		obj  any
+	}{
+		{"struct", `{}`, &item{}},
+		{"slice", `[{"name":"gin"},{}]`, &[]item{}},
+		{"slice of pointers", `[{"name":"gin"},{}]`, &[]*item{}},
+		{"array", `[{"name":"gin"},{}]`, &[2]item{}},
+		{"nested slice", `[[{"name":"gin"}],[{}]]`, &[][]item{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := JSON.BindBody([]byte(tt.body), tt.obj)
+
+			var validationErrs validator.ValidationErrors
+			require.ErrorAs(t, err, &validationErrs)
+			require.Len(t, validationErrs, 1)
+			assert.Equal(t, "Name", validationErrs[0].Field())
+			assert.Equal(t, "required", validationErrs[0].Tag())
 		})
 	}
 }
