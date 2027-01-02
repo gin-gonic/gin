@@ -31,6 +31,82 @@ func TestMapFormWithTagStringMapEmptyValues(t *testing.T) {
 	assert.Equal(t, map[string]string{"missing": "keep", "blank": "", "multi": "last"}, dst)
 }
 
+func TestMapFormWithTagEmbeddedStruct(t *testing.T) {
+	type Details struct {
+		Name string `form:"name"`
+	}
+	type Input struct {
+		Details `form:"details"`
+	}
+
+	t.Run("explicit name", func(t *testing.T) {
+		var dst Input
+		form := map[string][]string{"details": {`{"Name":"Ada"}`}}
+		require.NoError(t, MapFormWithTag(&dst, form, "form"))
+		assert.Equal(t, "Ada", dst.Name)
+	})
+
+	t.Run("promoted field wins", func(t *testing.T) {
+		var dst Input
+		form := map[string][]string{"details": {`{"Name":"Ada"}`}, "name": {"Bob"}}
+		require.NoError(t, MapFormWithTag(&dst, form, "form"))
+		assert.Equal(t, "Bob", dst.Name)
+	})
+
+	t.Run("same key as promoted field", func(t *testing.T) {
+		var dst struct {
+			Details `form:"name"`
+		}
+		require.NoError(t, MapFormWithTag(&dst, map[string][]string{"name": {"Ada"}}, "form"))
+		assert.Equal(t, "Ada", dst.Name)
+	})
+
+	t.Run("promoted default wins", func(t *testing.T) {
+		type Defaults struct {
+			Name string `form:"name,default=Bob"`
+		}
+		var dst struct {
+			Defaults `form:"details"`
+		}
+		form := map[string][]string{"details": {`{"Name":"Ada"}`}}
+		require.NoError(t, MapFormWithTag(&dst, form, "form"))
+		assert.Equal(t, "Bob", dst.Name)
+	})
+
+	t.Run("options only", func(t *testing.T) {
+		var dst struct {
+			Details `form:",default=ignored"`
+		}
+		require.NoError(t, MapFormWithTag(&dst, nil, "form"))
+		assert.Empty(t, dst.Name)
+	})
+
+	t.Run("untagged and unexported", func(t *testing.T) {
+		type hidden Details
+		var dst struct {
+			Details
+			hidden `form:"other"`
+		}
+		form := map[string][]string{"Details": {`{"Name":"Ada"}`}, "other": {`{"Name":"Bob"}`}}
+		require.NoError(t, MapFormWithTag(&dst, form, "form"))
+		assert.Empty(t, dst.Details.Name)
+		assert.Empty(t, dst.hidden.Name)
+	})
+}
+
+func TestMapFormWithTagEmbeddedTime(t *testing.T) {
+	var dst struct {
+		*time.Time `form:"date" time_format:"2006-01-02" time_utc:"1"`
+	}
+	require.NoError(t, MapFormWithTag(&dst, nil, "form"))
+	require.Nil(t, dst.Time)
+	require.Error(t, MapFormWithTag(&dst, map[string][]string{"date": {"invalid"}}, "form"))
+	require.Nil(t, dst.Time)
+	require.NoError(t, MapFormWithTag(&dst, map[string][]string{"date": {"2026-01-02"}}, "form"))
+	require.NotNil(t, dst.Time)
+	assert.Equal(t, time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC), *dst.Time)
+}
+
 func TestMappingBaseTypes(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
