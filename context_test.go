@@ -2533,6 +2533,46 @@ func TestContextClientIP(t *testing.T) {
 	assert.Empty(t, c.ClientIP())
 }
 
+func TestContextIsFromTrustedProxy(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodPost, "/", nil)
+	resetContextForClientIPTests(c)
+
+	// Default trusted proxies trust every address.
+	assert.True(t, c.IsFromTrustedProxy())
+
+	// Only the configured proxy is trusted.
+	_ = c.engine.SetTrustedProxies([]string{"40.40.40.40"})
+	assert.True(t, c.IsFromTrustedProxy())
+
+	c.Request.RemoteAddr = "8.8.8.8:12345"
+	assert.False(t, c.IsFromTrustedProxy())
+
+	// The remote address must carry a port.
+	c.Request.RemoteAddr = "40.40.40.40"
+	assert.False(t, c.IsFromTrustedProxy())
+
+	_ = c.engine.SetTrustedProxies([]string{"30.30.30.30"})
+	c.Request.RemoteAddr = "40.40.40.40:42123"
+	assert.False(t, c.IsFromTrustedProxy())
+
+	// Disabling trusted proxies makes every request untrusted.
+	_ = c.engine.SetTrustedProxies(nil)
+	assert.False(t, c.IsFromTrustedProxy())
+
+	// A unix socket is always trusted.
+	addr := &net.UnixAddr{Net: "unix", Name: "@"}
+	c.Request = c.Request.WithContext(
+		context.WithValue(c.Request.Context(), http.LocalAddrContextKey, addr),
+	)
+	assert.True(t, c.IsFromTrustedProxy())
+
+	// A Context built without an engine has no trusted proxies.
+	withoutEngine := &Context{Request: c.Request.WithContext(t.Context())}
+	withoutEngine.Request.RemoteAddr = "40.40.40.40:42123"
+	assert.False(t, withoutEngine.IsFromTrustedProxy())
+}
+
 func resetContextForClientIPTests(c *Context) {
 	c.Request.Header.Set("X-Real-IP", " 10.10.10.10  ")
 	c.Request.Header.Set("X-Forwarded-For", "  20.20.20.20, 30.30.30.30")

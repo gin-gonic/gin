@@ -2610,7 +2610,10 @@ addresses, IPv4 CIDRs, IPv6 addresses or IPv6 CIDRs.
 proxy using the function above, **this is NOT safe**. At the same time, if you don't
 use any proxy, you can disable this feature by using `Engine.SetTrustedProxies(nil)`,
 then `Context.ClientIP()` will return the remote address directly and
-`Context.Scheme()` will ignore forwarded scheme headers. Trusted proxies must
+`Context.Scheme()` will ignore forwarded scheme headers. `Context.IsFromTrustedProxy()`
+reports whether the current request comes from a trusted proxy or a unix socket,
+so handlers can decide for themselves whether other forwarded headers such as
+`X-Forwarded-Host` or `X-Forwarded-Uri` may be trusted. Trusted proxies must
 overwrite `X-Forwarded-Proto` and remove the legacy `X-Forwarded-Protocol`,
 `X-Forwarded-Ssl` and `X-Url-Scheme` headers.
 

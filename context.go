@@ -1033,6 +1033,17 @@ func (c *Context) ClientIP() string {
 	return remoteIP.String()
 }
 
+// IsFromTrustedProxy reports whether the request comes from a trusted proxy
+// (see Engine.SetTrustedProxies) or from a unix socket. When it returns true,
+// forwarded headers such as X-Forwarded-For, X-Forwarded-Proto or
+// X-Forwarded-Host can be trusted.
+//
+// Engine.TrustedPlatform is not considered, because it only affects ClientIP.
+func (c *Context) IsFromTrustedProxy() bool {
+	trusted, _ := c.trustedProxy()
+	return trusted
+}
+
 // trustedProxy reports whether forwarded headers may be trusted.
 func (c *Context) trustedProxy() (trusted bool, remoteIP net.IP) {
 	localAddr, ok := c.Request.Context().Value(http.LocalAddrContextKey).(net.Addr)
