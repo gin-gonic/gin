@@ -8,10 +8,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin/codec/json"
 	"github.com/gin-gonic/gin/internal/bytesconv"
@@ -173,26 +175,59 @@ func (r AsciiJSON) Render(w http.ResponseWriter) error {
 		return err
 	}
 
-	var buffer bytes.Buffer
-	escapeBuf := make([]byte, 0, 12) // Preallocate for a \uXXXX\uXXXX surrogate pair
-
-	for _, r := range bytesconv.BytesToString(ret) {
-		if r > unicode.MaxASCII {
-			if r > 0xFFFF {
-				// Non-BMP code points must be escaped as a UTF-16 surrogate pair.
-				r1, r2 := utf16.EncodeRune(r)
-				escapeBuf = fmt.Appendf(escapeBuf[:0], "\\u%04x\\u%04x", r1, r2)
-			} else {
-				escapeBuf = fmt.Appendf(escapeBuf[:0], "\\u%04x", r) // Reuse escapeBuf
-			}
-			buffer.Write(escapeBuf)
+	var escaped []byte
+	start := 0
+	for i := 0; i < len(ret); {
+		if ret[i] <= unicode.MaxASCII {
+			i++
+			continue
+		}
+		if escaped == nil {
+			escaped = make([]byte, 0, asciiJSONCapacity(ret, i))
+		}
+		escaped = append(escaped, ret[start:i]...)
+		ch, size := utf8.DecodeRune(ret[i:])
+		if ch > 0xffff {
+			high, low := utf16.EncodeRune(ch)
+			escaped = appendUnicodeEscape(escaped, high)
+			escaped = appendUnicodeEscape(escaped, low)
 		} else {
-			buffer.WriteByte(byte(r))
+			escaped = appendUnicodeEscape(escaped, ch)
+		}
+		i += size
+		start = i
+	}
+	if escaped != nil {
+		ret = append(escaped, ret[start:]...)
+	}
+	_, err = w.Write(ret)
+	return err
+}
+
+// asciiJSONCapacity skips the known ASCII prefix and counts six bytes per escaped UTF-16 unit.
+func asciiJSONCapacity(src []byte, start int) int {
+	// Even an invalid UTF-8 byte can expand to six bytes. Avoid overflowing int.
+	if len(src) > math.MaxInt/6 {
+		return len(src)
+	}
+	n := start
+	for _, ch := range bytesconv.BytesToString(src[start:]) {
+		switch {
+		case ch <= unicode.MaxASCII:
+			n++
+		case ch <= 0xffff:
+			n += 6
+		default:
+			n += 12
 		}
 	}
+	return n
+}
 
-	_, err = w.Write(buffer.Bytes())
-	return err
+// appendUnicodeEscape appends one UTF-16 code unit as a JSON escape.
+func appendUnicodeEscape(dst []byte, unit rune) []byte {
+	const hex = "0123456789abcdef"
+	return append(dst, '\\', 'u', hex[unit>>12], hex[unit>>8&15], hex[unit>>4&15], hex[unit&15])
 }
 
 // WriteContentType (AsciiJSON) writes JSON ContentType.
