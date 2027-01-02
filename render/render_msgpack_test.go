@@ -78,3 +78,21 @@ func TestRenderMsgPackError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "write error")
 }
+
+func TestWriteMsgPackConcurrent(t *testing.T) {
+	type item struct {
+		ID   int
+		Name string
+	}
+	for i := range 16 {
+		t.Run("write", func(t *testing.T) {
+			t.Parallel()
+			data := item{ID: i, Name: "coffee"}
+			w := httptest.NewRecorder()
+			require.NoError(t, WriteMsgPack(w, data))
+			var want []byte
+			require.NoError(t, codec.NewEncoderBytes(&want, &codec.MsgpackHandle{}).Encode(data))
+			assert.Equal(t, want, w.Body.Bytes())
+		})
+	}
+}
