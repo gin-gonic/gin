@@ -33,7 +33,7 @@ func (msgpackBinding) BindBody(body []byte, obj any) error {
 
 func decodeMsgPack(r io.Reader, obj any) error {
 	cdc := new(codec.MsgpackHandle)
-	if err := codec.NewDecoder(r, cdc).Decode(&obj); err != nil {
+	if err := codec.NewDecoder(r, cdc).Decode(obj); err != nil {
 		return err
 	}
 	return validate(obj)
