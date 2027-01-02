@@ -1325,3 +1325,15 @@ func TestMappingSameTypeSiblingFields(t *testing.T) {
 	assert.Equal(t, 1, s.X.V)
 	assert.Equal(t, 1, s.Y.V)
 }
+
+func TestMappingNilMap(t *testing.T) {
+	form := map[string][]string{"foo": {"bar"}, "hello": {"world", "gin"}}
+
+	var m map[string]string
+	require.NoError(t, mapForm(&m, form))
+	assert.Equal(t, map[string]string{"foo": "bar", "hello": "gin"}, m)
+
+	var ms map[string][]string
+	require.NoError(t, mapForm(&ms, form))
+	assert.Equal(t, form, ms)
+}
