@@ -172,7 +172,7 @@ func readNthLine(file string, n int) (string, error) {
 	scanner := bufio.NewScanner(f)
 	for range n {
 		if !scanner.Scan() {
-			return "", nil
+			return "", scanner.Err()
 		}
 	}
 
@@ -180,7 +180,7 @@ func readNthLine(file string, n int) (string, error) {
 		return strings.TrimSpace(scanner.Text()), nil
 	}
 
-	return "", nil
+	return "", scanner.Err()
 }
 
 // function returns, if possible, the name of the function containing the PC.
